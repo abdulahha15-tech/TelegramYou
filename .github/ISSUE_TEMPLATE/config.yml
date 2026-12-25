@@ -1,0 +1,8 @@
+blank_issues_enabled: true
+contact_links:
+  - name: Скачать TG You
+    url: https://github.com/abdulahha15-tech/TelegramYou/releases/latest
+    about: Готовые сборки для Windows
+  - name: Сайт проекта
+    url: https://abdulahha15-tech.github.io/TelegramYou/
+    about: Описание возможностей и скриншоты

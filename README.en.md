@@ -1,0 +1,66 @@
+# TG You (Telegram You)
+
+**An online messenger for Windows** in the Material 3 Expressive style: real-time chatting over the internet, people search by phone number, profile badges, privacy controls, weather and bus schedules.
+
+[![Release](https://img.shields.io/github/v/release/abdulahha15-tech/TelegramYou?color=7B3FB8&label=release)](https://github.com/abdulahha15-tech/TelegramYou/releases/latest)
+[![Downloads](https://img.shields.io/github/downloads/abdulahha15-tech/TelegramYou/total?color=FF8FC4&label=downloads)](https://github.com/abdulahha15-tech/TelegramYou/releases)
+
+**[Download for Windows](https://github.com/abdulahha15-tech/TelegramYou/releases/latest/download/TelegramYou-portable.zip)** · [Project site](https://abdulahha15-tech.github.io/TelegramYou/) · [Русская версия](README.md)
+
+![TG You UI](docs/shot-main.png)
+
+## Features
+
+- **Real online messaging.** Direct chats run over an MQTT broker via secure WebSocket (WSS). Messages arrive in real time; if the recipient is offline, the message waits in a queue and is delivered on connect. Online status and read receipts included.
+- **Search by phone number.** Type a number in the search box — the app looks it up in the online directory and opens a chat.
+- **Profile badges.** Verified check mark and a developer `</>` sign next to your name. "About me" field (up to 200 characters).
+- **Privacy.** Hide your phone number, @username, avatar and bio in Settings → Privacy — others see "hidden" instead.
+- **Groups and channels** (local).
+- **Filter tabs** "All · New · Groups" in the Material 3 Expressive style.
+- **Weather & buses tab** — 16 cities, all 7 districts and 143 streets of Krasnoyarsk, Open-Meteo forecast for the selected street and bus schedules.
+- **Settings**: themes (dark, light, Ocean, Sunset), accent colours, notifications, privacy, security, data.
+- **Saved messages** — personal notes.
+
+The app works **online only**: without internet it shows a "Waiting for network…" screen and opens as soon as a connection appears.
+
+## Screenshots
+
+| Weather & buses | Profile with badges |
+|---|---|
+| ![Weather](docs/shot-weather.png) | ![Profile](docs/shot-profile.png) |
+
+| New group or channel | Main screen |
+|---|---|
+| ![New chat](docs/shot-newchat.png) | ![Main](docs/shot-main.png) |
+
+## Download & run
+
+1. Download [`TelegramYou-portable.zip`](https://github.com/abdulahha15-tech/TelegramYou/releases/latest/download/TelegramYou-portable.zip) from [Releases](../../releases) and extract it anywhere.
+2. Run `TelegramYou.exe` (portable, no installation; keep the `www` folder next to it).
+3. On first launch, sign in with a phone number: a new number creates an account immediately; for a registered number the code is delivered to the built-in "Telegram You · Security" chat.
+
+Requires Windows 10/11 and Microsoft Edge (preinstalled on Windows).
+
+## How it works
+
+- UI: `index.html`, `index.css`, `app.js` (no frameworks); landing page: `docs/index.html`.
+- Transport: MQTT 3.1.1 over WebSocket (`wss://broker.hivemq.com:8884/mqtt`, fallback `broker.emqx.io:8084`), library `assets/vendor/mqtt.min.js`.
+  - directory: `tyou/2/dir/<digits>` (retained);
+  - inbox: `tyou/2/in/<recipient digits>/<id>` (retained until delivered, then cleared);
+  - read receipts: `tyou/2/ack/<digits>/<id>`.
+- Chat data and settings are stored in `localStorage` (`%LOCALAPPDATA%\TelegramYou`).
+- `TelegramYou.exe` is a tiny C# launcher (`src/Program.cs`) that opens the UI in a frameless Edge window (`--app`).
+
+### Security note
+
+Chatting goes through a **public** MQTT broker: transport is encrypted (WSS), but there is no end-to-end encryption and no own server. Do not send passwords, documents or other secrets. Phone sign-in is local — the number is not verified by SMS. TG You is an independent project, not affiliated with Telegram LLC.
+
+## Build from source
+
+```powershell
+powershell -NoProfile -ExecutionPolicy Bypass -File build.ps1
+```
+
+## License
+
+No license chosen yet. Open an Issue if you want to reuse the code.

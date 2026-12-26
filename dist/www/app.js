@@ -218,14 +218,16 @@
       visPhone: 'all',
       visUsername: 'all',
       visAvatar: 'all',
-      visAbout: 'all'
+      visAbout: 'all',
+      desktopNotify: true,
+      quickReplies: ['Привет! 👋', 'Как дела?', 'Скоро буду', 'Спасибо!', 'Хорошо, договорились 👍', 'Позвоню позже']
     };
   }
 
   function seedState() {
     var state = {
       version: 1,
-      profile: { name: 'Алексей', username: 'alexey', phone: '', loggedIn: false, createdAt: 0, about: 'Разработчик Telegram You', verified: true, dev: true, status: 'В сети — Telegram You 24/7', theme: 'dark', accent: 'sky', sound: true, settings: defaultSettings() },
+      profile: { name: 'Алексей', username: 'alexey', phone: '', loggedIn: false, createdAt: 0, pin: '', about: 'Разработчик Telegram You', verified: true, dev: true, status: 'В сети — Telegram You 24/7', theme: 'dark', accent: 'sky', sound: true, settings: defaultSettings() },
       chats: {},
       order: [],
       session: { selectedId: 'saved', nav: 'chats', folder: 'all' },
@@ -282,6 +284,7 @@
             if (!parsed.profile.createdAt) parsed.profile.createdAt = 0;
             parsed.profile.verified = true; parsed.profile.dev = true;
             if (parsed.profile.about === undefined) parsed.profile.about = '';
+            if (parsed.profile.pin === undefined) parsed.profile.pin = '';
             var REMOVED_SEED = { anya: 1, flora: 1, misha: 1, music: 1, dima: 1, mama: 1, denis: 1, zyablik: 1, aero: 1 };
             function isRemovedSeed(cid, bc) { return !bc || bc.type === 'bot' || bc.type === 'user' || !!REMOVED_SEED[cid]; }
             parsed.order = (parsed.order || []).filter(function (cid) {
@@ -296,6 +299,22 @@
                 if (mm && typeof mm.text === 'string' && mm.text.indexOf('Это всё работает локально') === 0) mm.text = 'Прогноз погоды загружается онлайн через интернет, а переписка хранится на этом компьютере.';
               });
             }
+            (function purgeOldMessages() {
+              var stOld = parsed.profile.settings;
+              var nowT = Date.now();
+              var delDays = stOld.autoDelete && stOld.autoDelete !== 'off' ? parseInt(stOld.autoDelete, 10) : 0;
+              var mediaMs = stOld.mediaKeep === 'week' ? 7 * 86400000 : (stOld.mediaKeep === 'month' ? 30 * 86400000 : 0);
+              if (!delDays && !mediaMs) return;
+              Object.keys(parsed.chats).forEach(function (cid) {
+                var ch = parsed.chats[cid];
+                if (!ch || !Array.isArray(ch.messages)) return;
+                ch.messages = ch.messages.filter(function (mm) {
+                  if (delDays && mm.time && nowT - mm.time > delDays * 86400000) return false;
+                  if (mediaMs && mm.time && nowT - mm.time > mediaMs && (mm.type === 'photo' || mm.type === 'file' || mm.type === 'voice')) return false;
+                  return true;
+                });
+              });
+            })();
             var knownUsers = { anya: 'anya_sokolova', flora: 'flora_i_fauna', misha: 'misha_gromov', music: 'you_radio', dima: 'dmitry_orlov', mama: 'mama_elena', denis: 'denis_kovalev', zyablik: 'zyablik_77' };
             Object.keys(parsed.chats).forEach(function (cid) {
               var mc = parsed.chats[cid];
@@ -425,11 +444,12 @@
     if (m.type === 'photo') return 'Фото' + (m.caption ? '. ' + m.caption : '');
     if (m.type === 'file') return 'Файл · ' + (m.file || 'вложение');
     if (m.type === 'voice') return 'Голосовое сообщение · ' + fmtDur(m.dur || 0);
+    if (m.type === 'poll') return 'Опрос: ' + (m.poll ? m.poll.q : '');
     return m.text || '';
   }
   function timeOf(chat) { var m = lastMsg(chat); return m ? m.time : 0; }
   function isActive(id) { return state.session.selectedId === id; }
-  function totalUnread() { return state.order.reduce(function (s, id) { return s + (state.chats[id].unread || 0); }, 0); }
+  function totalUnread() { return state.order.reduce(function (s, id) { var c = state.chats[id]; return s + (c && !c.archived ? (c.unread || 0) : 0); }, 0); }
   function activeChat() { return getChat(state.session.selectedId); }
 
   /* ---------- Рендер: сайдбар ---------- */
@@ -452,7 +472,7 @@
   /* ---------- Онлайн-режим: подключение к онлайн-сети (MQTT) ---------- */
   var NET_BROKERS = ['wss://broker.hivemq.com:8884/mqtt', 'wss://broker.emqx.io:8084/mqtt'];
   var NET_NS = 'tyou/2/';
-  var NET = { client: null, connected: false, connecting: false, idx: 0, retryTimer: null, dirQuery: '', dirSub: null, dir: {}, seen: {}, ownDigits: '' };
+  var NET = { client: null, connected: false, connecting: false, idx: 0, retryTimer: null, dirQuery: '', dirSub: null, dir: {}, seen: {}, ownDigits: '', pres: {}, presSub: false, typSent: 0, typTimers: {} };
   var dirPubTimer = null;
   function myDigits() { return normalizePhone(state.profile.phone); }
   function onlineModeLabel() { return NET.connected ? 'онлайн' : (navigator.onLine === false ? 'ожидание сети' : 'подключение…'); }
@@ -486,7 +506,10 @@
     var url = NET_BROKERS[NET.idx % NET_BROKERS.length];
     var cid = 'ty_' + Math.random().toString(36).slice(2, 10) + Date.now().toString(36);
     var client;
-    try { client = mqtt.connect(url, { clientId: cid, clean: true, keepalive: 30, reconnectPeriod: 0, connectTimeout: 9000, protocolVersion: 4 }); }
+    var connOpts = { clientId: cid, clean: true, keepalive: 30, reconnectPeriod: 0, connectTimeout: 9000, protocolVersion: 4 };
+    var willD = state.profile.loggedIn ? myDigits() : '';
+    if (willD) connOpts.will = { topic: NET_NS + 'pres/' + willD, payload: JSON.stringify({ online: false, ts: Date.now() }), retain: true, qos: 0 };
+    try { client = mqtt.connect(url, connOpts); }
     catch (e) { NET.connecting = false; netRetry(); return; }
     NET.client = client;
     var settled = false;
@@ -496,6 +519,7 @@
       NET.connecting = false; NET.connected = false;
       try { client.end(true); } catch (e) {}
       if (NET.client === client) NET.client = null;
+      NET.ownDigits = ''; NET.presSub = false; NET.dirSub = null;
       netRetry();
     }
     client.on('connect', function () {
@@ -509,6 +533,7 @@
       if (!settled) { fail(); return; }
       if (NET.client === client && NET.connected) {
         NET.connected = false;
+        NET.ownDigits = ''; NET.presSub = false; NET.dirSub = null;
         renderNetUi();
         toast('Соединение с сетью потеряно');
         netRetry();
@@ -525,18 +550,32 @@
   function netDisconnect() {
     if (NET.retryTimer) { clearTimeout(NET.retryTimer); NET.retryTimer = null; }
     var c = NET.client; NET.client = null; NET.connected = false; NET.connecting = false;
+    NET.ownDigits = ''; NET.presSub = false; NET.dirSub = null;
     try { if (c) c.end(true); } catch (e) {}
   }
+  function publishPresenceRaw(digits, online) {
+    if (!NET.connected || !NET.client || !digits) return;
+    try { NET.client.publish(NET_NS + 'pres/' + digits, JSON.stringify({ online: !!online, ts: Date.now() }), { retain: true, qos: 0 }); } catch (e) {}
+  }
+  function publishPresence(online) { publishPresenceRaw(myDigits(), online); }
   function subscribeOwn() {
     if (!NET.connected || !NET.client) return;
     var d = state.profile.loggedIn ? myDigits() : '';
     if (NET.ownDigits === d) return;
-    if (NET.ownDigits) {
-      try { NET.client.unsubscribe(NET_NS + 'in/' + NET.ownDigits + '/#'); NET.client.unsubscribe(NET_NS + 'ack/' + NET.ownDigits + '/#'); } catch (e) {}
+    var prev = NET.ownDigits;
+    if (prev) {
+      try { NET.client.unsubscribe(NET_NS + 'in/' + prev + '/#'); NET.client.unsubscribe(NET_NS + 'ack/' + prev + '/#'); NET.client.unsubscribe(NET_NS + 'typ/' + prev); } catch (e) {}
+      publishPresenceRaw(prev, false);
     }
     NET.ownDigits = d;
     if (!d) return;
-    try { NET.client.subscribe(NET_NS + 'in/' + d + '/#', { qos: 0 }); NET.client.subscribe(NET_NS + 'ack/' + d + '/#', { qos: 0 }); } catch (e) {}
+    try {
+      NET.client.subscribe(NET_NS + 'in/' + d + '/#', { qos: 0 });
+      NET.client.subscribe(NET_NS + 'ack/' + d + '/#', { qos: 0 });
+      NET.client.subscribe(NET_NS + 'typ/' + d, { qos: 0 });
+    } catch (e) {}
+    if (!NET.presSub) { NET.presSub = true; try { NET.client.subscribe(NET_NS + 'pres/+', { qos: 0 }); } catch (e) {} }
+    publishPresenceRaw(d, true);
   }
   function onNetConnected() {
     if (!NET.client) return;
@@ -593,17 +632,25 @@
     var k = 'hide' + key.charAt(0).toUpperCase() + key.slice(1);
     return !rec[k];
   }
+  function recProfileVisible(rec, viewerDigits) {
+    if (!rec) return false;
+    var pv = rec.profileVis || (rec.vis && rec.vis.profile) || 'all';
+    if (pv === 'all') return true;
+    if (pv === 'contacts') return !!(rec.contacts && rec.contacts.indexOf(phoneHash(rec.digits, viewerDigits)) !== -1);
+    return false;
+  }
   function publishDir() {
     if (!NET.connected || !NET.client || !state.profile.loggedIn) return;
     var d = myDigits();
     if (!d) return;
+    if (((state.profile.settings || {}).profileVisible || 'all') === 'nobody') { clearRetained(NET_NS + 'dir/' + d); return; }
     var P = state.profile, PS = P.settings || (P.settings = defaultSettings());
     var vis = { phone: visAud(PS, 'phone'), username: visAud(PS, 'username'), avatar: visAud(PS, 'avatar'), about: visAud(PS, 'about') };
     var contacts = [];
     myContactDigits().forEach(function (cd) { contacts.push(phoneHash(d, cd)); });
     var rec = {
       digits: d, name: P.name || 'Пользователь', verified: !!P.verified, dev: !!P.dev,
-      vis: vis, contacts: contacts,
+      vis: vis, contacts: contacts, profileVis: (PS.profileVisible || 'all'),
       phone: vis.phone === 'nobody' ? '' : (P.phone || ('+' + d)),
       username: vis.username === 'nobody' ? '' : (P.username || ''),
       about: vis.about === 'nobody' ? '' : (P.about || ''),
@@ -647,6 +694,8 @@
           saveGlobal();
           renderList();
         }
+        var dgChat = findOnlineChat(dg);
+        if (dgChat) { applyRecToChat(dgChat, p); if (isActive(dgChat.id)) { renderHeader(); renderMessages(false); } renderList(); }
       } else delete NET.dir[dg];
       if (NET.dirQuery && dg.indexOf(NET.dirQuery) === 0) renderList();
       return;
@@ -661,11 +710,103 @@
       receiveOnlineMessage(p);
       return;
     }
+    if (kind === 'pres') {
+      var pg = parts[3];
+      if (pg) {
+        NET.pres[pg] = (p && typeof p.online !== 'undefined') ? { online: !!p.online, ts: p.ts || Date.now() } : { online: false, ts: Date.now() };
+        var pc = findOnlineChat(pg);
+        if (pc) {
+          pc.online = !!NET.pres[pg].online;
+          pc.status = pc.online ? 'в сети' : 'был(а) недавно';
+          if (isActive(pc.id)) renderHeader();
+        }
+        renderList();
+      }
+      return;
+    }
+    if (kind === 'typ') {
+      var tf = p && p.from ? normalizePhone(p.from) : '';
+      if (!tf) return;
+      var tc = findOnlineChat(tf);
+      if (!tc) return;
+      if (p.on) {
+        tc.typing = true;
+        if (NET.typTimers[tc.id]) clearTimeout(NET.typTimers[tc.id]);
+        NET.typTimers[tc.id] = setTimeout(function () { tc.typing = false; if (isActive(tc.id)) renderHeader(); }, 3500);
+      } else {
+        tc.typing = false;
+        if (NET.typTimers[tc.id]) { clearTimeout(NET.typTimers[tc.id]); NET.typTimers[tc.id] = null; }
+      }
+      if (isActive(tc.id)) renderHeader();
+      return;
+    }
     if (kind === 'ack') {
       clearRetained(String(topic));
       if (!p || !p.id) return;
       markOnlineRead(p.id);
     }
+  }
+  function isPresOnline(digits, defOnline) {
+    digits = normalizePhone(digits || '');
+    var pv = NET.pres[digits];
+    if (!pv) return defOnline !== false;
+    return !!pv.online;
+  }
+  function presLabel(digits) { return isPresOnline(digits) ? 'в сети' : 'был(а) недавно'; }
+  function sendTyping(chat, on) {
+    if (!chat || chat.type !== 'user' || !chat.phone || !NET.connected || !NET.client) return;
+    var to = normalizePhone(chat.phone);
+    if (!to) return;
+    try { NET.client.publish(NET_NS + 'typ/' + to, JSON.stringify({ from: myDigits(), name: state.profile.name || '', on: !!on, ts: Date.now() }), { qos: 0 }); } catch (e) {}
+  }
+  function notifyTyping() {
+    var chat = activeChat();
+    if (!chat || chat.type !== 'user' || !chat.phone || !NET.connected) return;
+    var now = Date.now();
+    if (now - NET.typSent < 2200) return;
+    NET.typSent = now;
+    sendTyping(chat, true);
+  }
+  function publishOnlineEvent(chat, obj) {
+    if (!chat || !chat.phone || !NET.connected || !NET.client) return '';
+    var to = normalizePhone(chat.phone);
+    if (!to) return '';
+    var id = obj.id || ('n' + Date.now().toString(36) + Math.random().toString(36).slice(2, 8));
+    obj.id = id; obj.from = '+' + myDigits(); obj.fromDigits = myDigits();
+    try { NET.client.publish(NET_NS + 'in/' + to + '/' + id, JSON.stringify(obj), { retain: true, qos: 0 }); return id; } catch (e) { return ''; }
+  }
+  function sendOnlineEdit(chat, m, text) {
+    if (!m || !m.online || !m.netId) return;
+    publishOnlineEvent(chat, { action: 'edit', target: m.netId, text: String(text || '').slice(0, 4000), time: Date.now() });
+  }
+  function sendOnlineDelete(chat, m) {
+    if (!m || !m.online || !m.netId) return;
+    publishOnlineEvent(chat, { action: 'delete', target: m.netId, time: Date.now() });
+  }
+  function applyOnlineEdit(fromDigits, p) {
+    var chat = findOnlineChat(fromDigits);
+    if (!chat || !p.target) return;
+    var m = chat.messages.filter(function (x) { return x.netId === p.target; })[0];
+    if (!m) return;
+    m.text = String(p.text || '') + ' (изменено)';
+    m.edited = true;
+    setPreview(chat.id, m.text);
+    renderList();
+    if (isActive(chat.id)) renderMessages(false);
+    save();
+  }
+  function applyOnlineDelete(fromDigits, p) {
+    var chat = findOnlineChat(fromDigits);
+    if (!chat || !p.target) return;
+    var idx = -1;
+    chat.messages.forEach(function (x, i) { if (x.netId === p.target) idx = i; });
+    if (idx === -1) return;
+    chat.messages.splice(idx, 1);
+    if (chat.pinMsgId === p.target) chat.pinMsgId = null;
+    try { delete state.previews[chat.id]; } catch (e) {}
+    renderList();
+    if (isActive(chat.id)) { renderMessages(); renderHeader(); }
+    save();
   }
   function findOnlineChat(digits) {
     var found = null;
@@ -718,15 +859,42 @@
     var fromDigits = normalizePhone(p.from || p.fromDigits || '');
     if (!fromDigits || fromDigits === myDigits()) return;
     if (isBlocked(fromDigits)) return;
+    if (p.action === 'edit') { applyOnlineEdit(fromDigits, p); return; }
+    if (p.action === 'delete') { applyOnlineDelete(fromDigits, p); return; }
+    if (p.action === 'pollvote') { applyOnlinePollVote(fromDigits, p); return; }
+    var stW = state.profile.settings || {};
+    if (stW.writeMe === 'nobody') return;
+    if (stW.writeMe === 'contacts' || stW.writeMe === 'favorites') { if (myContactDigits().indexOf(fromDigits) === -1) return; }
     var chat = ensureOnlineChat({ digits: fromDigits, phone: '+' + fromDigits, name: p.fromName, username: p.fromUsername, about: p.fromAbout || '', verified: !!p.fromVerified, dev: !!p.fromDev, hidePhone: !!p.fromHidePhone, hideUsername: !!p.fromHideUsername, hideAvatar: !!p.fromHideAvatar, hideAbout: !!p.fromHideAbout });
     if (!chat) return;
     chat.online = true; chat.status = 'в сети';
+    chat.typing = false;
+    if (NET.typTimers[chat.id]) { clearTimeout(NET.typTimers[chat.id]); NET.typTimers[chat.id] = null; }
     var active = isActive(chat.id) && !document.hidden && !$('#chatView').hidden;
+    if (p.type === 'sticker' && p.emoji) {
+      var smsg = pushMessage(chat.id, { from: chat.id, type: 'sticker', emoji: p.emoji, time: p.time || Date.now(), read: active, online: true, netId: p.id });
+      setPreview(chat.id, 'Стикер ' + p.emoji);
+      if (!active) { chat.unread = (chat.unread || 0) + 1; playNotifySound(); notifyDesktop(chat, 'Стикер ' + p.emoji); }
+      renderList();
+      if (isActive(chat.id)) { renderHeader(); renderMessages(); if (active) sendAck(chat, smsg); }
+      save();
+      return;
+    }
+    if (p.type === 'poll' && p.poll) {
+      var pl = { q: String(p.poll.q || 'Опрос'), options: (p.poll.options || []).map(function (t) { return { t: String(t || ''), votes: [] }; }) };
+      var pmsg = pushMessage(chat.id, { from: chat.id, type: 'poll', poll: pl, time: p.time || Date.now(), read: active, online: true, netId: p.id });
+      setPreview(chat.id, 'Опрос: ' + pl.q);
+      if (!active) { chat.unread = (chat.unread || 0) + 1; playNotifySound(); notifyDesktop(chat, 'Опрос: ' + pl.q); }
+      renderList();
+      if (isActive(chat.id)) { renderHeader(); renderMessages(); if (active) sendAck(chat, pmsg); }
+      save();
+      return;
+    }
     var body = p.type === 'text' ? String(p.text || '') : String(p.text || ('[' + (p.type || 'сообщение') + ']'));
     if (!body) return;
     var msg = pushMessage(chat.id, { from: chat.id, type: p.type === 'text' ? 'text' : (p.type || 'text'), text: body, time: p.time || Date.now(), read: active, online: true, netId: p.id });
     setPreview(chat.id, body);
-    if (!active) chat.unread = (chat.unread || 0) + 1;
+    if (!active) { chat.unread = (chat.unread || 0) + 1; playNotifySound(); notifyDesktop(chat, body); }
     renderList();
     if (isActive(chat.id)) { renderHeader(); renderMessages(); if (active) sendAck(chat, msg); }
     save();
@@ -797,6 +965,7 @@
     var visible = 0;
     sortedChats().forEach(function (c) {
       if (!folderMatch(c, folder)) return;
+      if (c.archived) return;
       var m = lastMsg(c);
       var preview = previewFor(c);
       if (query) {
@@ -859,7 +1028,7 @@
     if (phoneQuery) {
       var selfD = myDigits();
       var recs = [];
-      Object.keys(NET.dir).forEach(function (dg) { var r = NET.dir[dg]; if (r && r.digits && r.digits.indexOf(phoneQuery) === 0 && dg !== selfD && !isBlocked(dg)) recs.push(r); });
+      Object.keys(NET.dir).forEach(function (dg) { var r = NET.dir[dg]; if (r && r.digits && r.digits.indexOf(phoneQuery) === 0 && dg !== selfD && !isBlocked(dg) && recProfileVisible(r, selfD)) recs.push(r); });
       var phHtml = '<div class="pub-sec-title">Поиск по номеру телефона</div>';
       if (recs.length) {
         phHtml += recs.slice(0, 8).map(function (r, i) {
@@ -867,7 +1036,7 @@
             avatarHtml({ avatar: (recVisible(r, 'avatar', selfD) ? ((r.avatar && r.avatar.letter) ? r.avatar : makePeerAvatar(r.name || ('+' + r.digits))) : anonAvatar()), type: 'user', online: true }, 'ci-avatar') +
             '<span class="ci-main"><span class="ci-top"><span class="ci-name">' + esc(r.name || ('+' + r.digits)) + nameBadgesHtml(r) + '</span></span>' +
             '<span class="ci-bottom"><span class="ci-preview">' + (recVisible(r, 'phone', selfD) ? esc(r.phone || ('+' + r.digits)) : 'номер скрыт') + ((recVisible(r, 'username', selfD) && r.username) ? ' · @' + esc(r.username) : '') + '</span></span></span>' +
-            '<span class="ci-col"><span class="ci-time"></span><span class="ci-flags"><span class="pub-type">в сети</span></span></span></button>';
+            '<span class="ci-col"><span class="ci-time"></span><span class="ci-flags"><span class="pub-type">' + presLabel(r.digits) + '</span></span></span></button>';
         }).join('');
       } else {
         phHtml += '<div class="phone-wait">' + (NET.connected ? 'Ищем пользователя с номером +' + esc(phoneQuery) + '… Если он зарегистрирован в Telegram You и сейчас онлайн — он появится здесь.' : 'Нужен интернет, чтобы искать по номеру телефона.') + '</div>';
@@ -889,11 +1058,49 @@
         }).join('');
       }
     }
-    if (!visible && !pubHtml && !contactsHtml) {
+    var archivedHtml = '';
+    if (!query && folder === 'all') {
+      var archList = state.order.map(getChat).filter(function (c) { return c && c.archived; });
+      if (archList.length) {
+        archivedHtml = '<div class="pub-sec-title">Архив</div>' + archList.map(function (c, i) {
+          var lm = lastMsg(c);
+          return '<button class="chat-item" data-chat="' + esc(c.id) + '" style="--i:' + i + '">' +
+            avatarHtml(c, 'ci-avatar') +
+            '<span class="ci-main"><span class="ci-top"><span class="ci-name">' + esc(c.name) + '</span></span>' +
+            '<span class="ci-bottom"><span class="ci-preview">' + esc(previewFor(c)) + '</span></span></span>' +
+            '<span class="ci-col"><span class="ci-time">' + (lm ? fmtListTime(lm.time) : '') + '</span><span class="ci-flags">' + (c.unread > 0 ? '<span class="ci-unread">' + c.unread + '</span>' : '') + '</span></span></button>';
+        }).join('');
+      }
+    }
+    var msgHitsHtml = '';
+    if (query.length >= 2) {
+      var hits = [];
+      state.order.forEach(function (id) {
+        var hc = getChat(id);
+        if (!hc || !hc.messages) return;
+        hc.messages.forEach(function (hm) {
+          if (hits.length >= 12) return;
+          var htxt = hm.type === 'text' ? (hm.text || '') : (hm.caption || '');
+          if (!htxt || htxt.toLowerCase().indexOf(query) === -1) return;
+          hits.push({ chat: hc, m: hm, txt: htxt });
+        });
+      });
+      if (hits.length) {
+        msgHitsHtml = '<div class="pub-sec-title">Сообщения</div>' + hits.map(function (h, i) {
+          var who = h.m.from === 'me' ? 'Вы' : ((h.chat.type === 'group' || h.chat.type === 'channel') ? senderOf(h.m.from, h.chat) : h.chat.name);
+          return '<button class="chat-item msg-hit" data-chat="' + esc(h.chat.id) + '" data-msg-id="' + esc(h.m.id) + '" style="--i:' + i + '">' +
+            avatarHtml(h.chat, 'ci-avatar') +
+            '<span class="ci-main"><span class="ci-top"><span class="ci-name">' + esc(h.chat.name) + '</span></span>' +
+            '<span class="ci-bottom"><span class="ci-preview">' + esc(who) + ': ' + highlightEsc(h.txt.slice(0, 120), query, '') + '</span></span></span>' +
+            '<span class="ci-col"><span class="ci-time">' + fmtListTime(h.m.time) + '</span></span></button>';
+        }).join('');
+      }
+    }
+    if (!visible && !pubHtml && !contactsHtml && !archivedHtml && !msgHitsHtml) {
       html = '<div style="padding:26px 14px;text-align:center;color:var(--plum-2);font-size:13.5px;line-height:1.5">' +
         (query ? 'Ничего не найдено. Попробуйте другой запрос.' : 'В этой папке пока пусто.') + '</div>';
     }
-    html += contactsHtml + pubHtml;
+    html += contactsHtml + pubHtml + archivedHtml + msgHitsHtml;
     var prevScroll = listEl.scrollTop;
     listEl.classList.toggle('no-anim', !animate);
     listEl.innerHTML = html;
@@ -997,6 +1204,16 @@
     } else if (m.type === 'file') {
       var ext = (m.file || '').split('.').pop().toUpperCase().slice(0, 4) || 'FILE';
       html += '<div class="b-file"><div class="b-file-ico">' + esc(ext) + '</div><div><div class="b-file-name">' + esc(m.file) + '</div><div class="b-file-size">' + fmtSize(m.size || 0) + ' · нажмите, чтобы скачать</div></div></div>';
+    } else if (m.type === 'poll' && m.poll) {
+      var poll = m.poll, totalVotes = 0;
+      poll.options.forEach(function (o) { totalVotes += (o.votes || []).length; });
+      var myVoter = state.profile.loggedIn ? myDigits() : 'me';
+      html += '<div class="b-text"><b>' + esc(poll.q) + '</b></div><div class="poll-box">' + poll.options.map(function (o, pi) {
+        var cnt = (o.votes || []).length;
+        var pct = totalVotes ? Math.round(cnt * 100 / totalVotes) : 0;
+        var voted = (o.votes || []).indexOf(myVoter) !== -1;
+        return '<button type="button" class="poll-opt' + (voted ? ' voted' : '') + '" data-poll-msg="' + esc(m.id) + '" data-poll-opt="' + pi + '">' + esc(o.t) + ' — ' + pct + '% (' + cnt + ')</button>';
+      }).join('') + '<div class="poll-total">' + (totalVotes ? 'Голосов: ' + totalVotes : 'Голосов пока нет') + '</div></div>';
     } else if (m.type === 'sticker') {
       html += '<div class="b-sticker">' + esc(m.emoji) + '</div>';
     } else if (m.type === 'voice') {
@@ -1080,7 +1297,7 @@
     $('#headAvatar').outerHTML = avatarHtml(chat, 'avatar-44').replace('class="avatar avatar-44"', 'class="avatar avatar-44" id="headAvatar"');
     $('#headName').innerHTML = esc(chat.name) + nameBadgesHtml(chat);
     var st = $('#headStatus');
-    st.textContent = chat.type === 'user' && chat.online ? 'в сети' : (chat.typing ? 'печатает…' : chat.status || '');
+    st.textContent = chat.typing ? 'печатает…' : (chat.type === 'user' && chat.online ? 'в сети' : chat.status || '');
     st.className = 'chat-status' + ((chat.type === 'user' && chat.online) ? ' online' : '');
     $('#btnPinned').classList.toggle('on', !!chat.pinned);
     $('#btnMute').classList.toggle('on', !!chat.muted);
@@ -1122,6 +1339,8 @@
       '<button class="btn sm block ghost" data-info-act="mute">' + (chat.muted ? 'Включить уведомления' : 'Отключить уведомления') + '</button>' +
       '<button class="btn sm block ghost" data-info-act="pin">' + (chat.pinned ? 'Открепить чат' : 'Закрепить чат') + '</button>' +
       (chat.type === 'user' || chat.type === 'group' ? '<button class="btn sm block green" data-info-act="call">Аудиозвонок</button>' : '') +
+      '<button class="btn sm block ghost" data-info-act="archive">' + (chat.archived ? 'Вернуть из архива' : 'Архивировать чат') + '</button>' +
+      '<button class="btn sm block ghost" data-info-act="export">Экспорт переписки</button>' +
       '<button class="btn sm block danger" data-info-act="clear">Очистить историю</button>' +
       '</div></div>';
     panel.innerHTML = html;
@@ -1210,9 +1429,11 @@
     if (!chat) return;
     var text = (rawText != null ? rawText : $('#msgInput').value).replace(/\s+$/, '');
     if (!text) return;
+    var pollMatch = /^\/(?:poll|опрос)\s+(.+)$/i.exec(text);
+    if (pollMatch && chat.type !== 'service') { createPollMessage(chat, pollMatch[1]); return; }
     if (ui.editingMsgId) {
       var edit = chat.messages.filter(function (x) { return x.id === ui.editingMsgId; })[0];
-      if (edit) edit.text = text + ' (изменено)';
+      if (edit) { edit.text = text + ' (изменено)'; edit.edited = true; sendOnlineEdit(chat, edit, text); }
       ui.editingMsgId = null;
       $('#msgInput').value = '';
       autosize();
@@ -1228,12 +1449,13 @@
     renderReplyBar();
     $('#msgInput').value = '';
     autosize();
+    hideQuickPopup();
     setPreview(chat.id, 'Вы: ' + text);
     renderList();
     renderMessages();
     renderHeader();
     save();
-    if (chat.type === 'user' && chat.phone) sendOnlineMessage(chat, outMsg);
+    if (chat.type === 'user' && chat.phone) { sendOnlineMessage(chat, outMsg); sendTyping(chat, false); }
     else if (chat.type === 'bot') botRespond(chat, text);
     else if (chat.type === 'user' && chat.id !== 'saved') maybeReply(chat, text);
   }
@@ -1941,7 +2163,14 @@
       return '<div class="set-card"><h4>Уведомления и ввод</h4>' +
         '<div class="set-row"><span class="set-label" id="setSoundLbl">Звуки уведомлений</span><button type="button" class="switch" id="setSound" role="switch" aria-labelledby="setSoundLbl" aria-checked="' + (state.profile.sound ? 'true' : 'false') + '"></button></div>' +
         settingsSw(S, 'enterSend', 'setEnterSend', 'Отправлять сообщение по Enter') +
-        '<p class="set-note">Если выключить — отправка будет по Ctrl+Enter, а Enter станет переносить строку.</p></div>';
+        '<p class="set-note">Если выключить — отправка будет по Ctrl+Enter, а Enter станет переносить строку.</p></div>' +
+        '<div class="set-card"><h4>Уведомления на компьютере</h4>' +
+        settingsSw(S, 'desktopNotify', 'setDeskNotify', 'Показывать уведомления Windows') +
+        '<div class="field" style="margin:8px 0 0"><button type="button" class="btn ghost sm" id="setNotifyPerm">Разрешить уведомления в системе</button></div>' +
+        '<p class="set-note" id="notifyPermNote">' + notifyPermText() + '</p></div>' +
+        '<div class="set-card"><h4>Быстрые ответы</h4>' +
+        '<p class="set-note">Наберите «/» в поле сообщения — появятся быстрые ответы. Один ответ — одна строка.</p>' +
+        '<div class="field"><textarea class="input" id="setQuickReplies" rows="5" maxlength="600">' + esc((S.quickReplies || []).join('\n')) + '</textarea></div></div>';
     }
     if (page === 'privacy') {
       return '<div class="set-card"><h4>Конфиденциальность</h4>' +
@@ -1976,6 +2205,8 @@
         settingsSel(S, 'mediaKeep', 'Хранить медиа', [['week', '1 неделя'], ['month', '1 месяц'], ['forever', 'Бессрочно']], 'setMediaKeep') +
         settingsSel(S, 'interfaceLang', 'Язык интерфейса', [['ru', 'Русский']], 'setLang') +
         '<div class="field" style="margin:8px 0 0"><button type="button" class="btn ghost sm" id="setClearCache">Очистить кэш погоды и автобусов</button></div>' +
+        '<div class="field" style="margin:8px 0 0"><button type="button" class="btn ghost sm" id="setBackupExport">Скачать резервную копию</button></div>' +
+        '<div class="field" style="margin:8px 0 0"><button type="button" class="btn ghost sm" id="setBackupImport">Восстановить из копии</button></div><input type="file" id="setBackupFile" accept=".json,application/json" hidden>' +
         '<p class="set-note">Сообщения и настройки хранятся на этом компьютере.</p></div>' +
         '<div class="set-card"><h4>Сброс</h4>' +
         '<p class="set-note">Удалит все чаты, сообщения и настройки на этом компьютере и вернёт исходные данные.</p>' +
@@ -1987,7 +2218,7 @@
     if (page === 'about') {
       return '<div class="set-card"><h4>О программе</h4>' +
         '<div class="info-row"><span>Приложение</span><span>Telegram You</span></div>' +
-        '<div class="info-row"><span>Версия</span><span>1.3</span></div>' +
+        '<div class="info-row"><span>Версия</span><span>2.0</span></div>' +
         '<div class="info-row"><span>Режим</span><span id="aboutNetMode">' + onlineModeLabel() + '</span></div>' +
         '<div class="info-row"><span>Погода</span><span>Open-Meteo</span></div>' +
         '<p class="set-note" style="margin-top:8px">Онлайн-мессенджер в стиле Material 3 Expressive. Работает только через интернет: сообщения, поиск людей по номеру телефона и прогноз погоды идут в реальном времени.</p></div>';
@@ -2054,6 +2285,24 @@
       var link = e.target.closest('[data-set-page]');
       if (link) { settingsNavigate(link.getAttribute('data-set-page')); return; }
       if (e.target.closest('#settingsBack')) { settingsNavigate('main'); return; }
+      if (e.target.closest('#setPasscode')) {
+        var SPc = state.profile.settings || (state.profile.settings = defaultSettings());
+        if (SPc.passcode && state.profile.pin) {
+          if (!window.confirm('Отключить код-пароль при входе?')) return;
+          SPc.passcode = false; state.profile.pin = '';
+          toast('Код-пароль отключён');
+        } else {
+          var np = window.prompt('Придумайте код-пароль из 4 цифр', '');
+          if (np === null) return;
+          np = String(np).replace(/\D/g, '').slice(0, 4);
+          if (np.length !== 4) { toast('Нужно ровно 4 цифры'); return; }
+          SPc.passcode = true; state.profile.pin = np;
+          toast('Код-пароль установлен');
+        }
+        save();
+        renderSettingsPage('security', 'left');
+        return;
+      }
       if (e.target.closest('#setAvatarPick')) { var fi = $('#setAvatarFile'); if (fi) fi.click(); return; }
       if (e.target.closest('#setAvatarRemove')) {
         state.profile.avatarPhoto = '';
@@ -2110,6 +2359,18 @@
         toast('Кэш погоды и автобусов очищен');
         return;
       }
+      if (e.target.closest('#setNotifyPerm')) {
+        if (typeof Notification === 'undefined') { toast('Уведомления не поддерживаются'); return; }
+        try {
+          Notification.requestPermission().then(function (perm) {
+            renderSettingsPage('notifications', 'left');
+            toast(perm === 'granted' ? 'Уведомления разрешены' : 'Уведомления не разрешены');
+          }).catch(function () {});
+        } catch (e) { toast('Не удалось запросить разрешение'); }
+        return;
+      }
+      if (e.target.closest('#setBackupExport')) { exportBackup(); return; }
+      if (e.target.closest('#setBackupImport')) { var bf = $('#setBackupFile'); if (bf) bf.click(); return; }
       if (e.target.closest('#setLogout')) {
         if (!window.confirm('Выйти из аккаунта? Потребуется снова войти по номеру телефона.')) return;
         unpublishDir();
@@ -2141,6 +2402,12 @@
         e.target.value = '';
         return;
       }
+      if (e.target.id === 'setBackupFile') {
+        var bfile = e.target.files && e.target.files[0];
+        if (bfile) importBackupFile(bfile);
+        e.target.value = '';
+        return;
+      }
       var selEl = e.target.closest('select[data-setting]');
       if (selEl) {
         var S = state.profile.settings || (state.profile.settings = defaultSettings());
@@ -2164,6 +2431,10 @@
       } else if (e.target.id === 'setAbout') {
         state.profile.about = e.target.value.slice(0, 200);
         schedulePublishDir();
+        save();
+      } else if (e.target.id === 'setQuickReplies') {
+        var Sq = state.profile.settings || (state.profile.settings = defaultSettings());
+        Sq.quickReplies = e.target.value.split('\n').map(function (x) { return x.trim(); }).filter(Boolean).slice(0, 30);
         save();
       }
     });
@@ -2387,8 +2658,11 @@
   function toggleEmoji() {
     var p = $('#emojiPanel');
     p.hidden = !p.hidden;
-    if (!p.hidden && !p.childNodes.length) {
+    if (p.hidden) { p.removeAttribute('data-mode'); }
+    if (!p.hidden && (p.getAttribute('data-mode') === 'quick' || !p.childNodes.length)) {
+      p.removeAttribute('data-mode');
       p.innerHTML = EMOJIS.map(function (e) { return '<button type="button" data-emoji="' + e + '" aria-label="Эмодзи ' + e + '">' + e + '</button>'; }).join('');
+      p.setAttribute('data-mode', 'emoji');
     }
     $('#btnEmoji').classList.toggle('on', !p.hidden);
   }
@@ -2635,6 +2909,7 @@
   function deleteMessage(chat, m, forAll) {
     var idx = chat.messages.indexOf(m);
     if (idx === -1) return;
+    if (forAll && m.online && m.netId && chat.phone) sendOnlineDelete(chat, m);
     chat.messages.splice(idx, 1);
     if (chat.pinMsgId === m.id) chat.pinMsgId = null;
     if (state.playing === m.id) stopVoice();
@@ -2807,10 +3082,208 @@
     }
   }
 
+  /* ---------- v2.0: экспорт, резервные копии, уведомления, быстрые ответы, опросы, код-пароль ---------- */
+  function downloadTextFile(name, text, mime) {
+    try {
+      var blob = new Blob([text], { type: mime || 'text/plain;charset=utf-8' });
+      var a = document.createElement('a');
+      a.href = URL.createObjectURL(blob); a.download = name;
+      document.body.appendChild(a); a.click();
+      setTimeout(function () { try { URL.revokeObjectURL(a.href); } catch (e) {} a.remove(); }, 600);
+    } catch (e) { toast('Не удалось сохранить файл'); }
+  }
+  function exportChatTxt(chat) {
+    if (!chat) return;
+    var lines = ['Telegram You — переписка «' + chat.name + '»', 'Экспорт: ' + new Date().toLocaleString('ru-RU'), ''];
+    chat.messages.forEach(function (m) {
+      var when = new Date(m.time || Date.now()).toLocaleString('ru-RU');
+      var who = m.from === 'me' ? (state.profile.name || 'Вы') : ((chat.type === 'group' || chat.type === 'channel') ? senderOf(m.from, chat) : chat.name);
+      var bodyTxt = m.type === 'text' ? (m.text || '') : (m.type === 'photo' ? '[Фото] ' + (m.caption || '') : m.type === 'sticker' ? '[Стикер ' + m.emoji + ']' : m.type === 'voice' ? '[Голосовое ' + fmtDur(m.dur || 0) + '] ' + (m.text || '') : m.type === 'file' ? '[Файл] ' + (m.file || '') : m.type === 'poll' ? '[Опрос] ' + (m.poll ? m.poll.q + ' — ' + (m.poll.options || []).map(function (o) { return o.t + ' (' + (o.votes || []).length + ')'; }).join(', ') : '') : (m.text || ''));
+      lines.push('[' + when + '] ' + who + ': ' + bodyTxt);
+    });
+    var safeName = String(chat.name || 'chat').replace(/[^a-zA-Zа-яА-ЯёЁ0-9 _-]+/g, '').trim().replace(/\s+/g, '_') || 'chat';
+    downloadTextFile('TelegramYou-' + safeName + '.txt', lines.join('\r\n'));
+    toast('Переписка экспортирована в TXT');
+  }
+  function exportBackup() {
+    var data = { app: 'TelegramYou', version: 2, exportedAt: Date.now(), state: state, global: GLOBAL };
+    downloadTextFile('TelegramYou-backup-' + new Date().toISOString().slice(0, 10) + '.json', JSON.stringify(data), 'application/json;charset=utf-8');
+    toast('Резервная копия сохранена');
+  }
+  function importBackupFile(file) {
+    if (!file) return;
+    var r = new FileReader();
+    r.onload = function () {
+      try {
+        var d = JSON.parse(String(r.result || ''));
+        if (!d || d.app !== 'TelegramYou' || !d.state || !d.state.chats) { toast('Это не файл резервной копии Telegram You'); return; }
+        if (!window.confirm('Восстановить данные из копии? Текущие чаты и настройки будут заменены.')) return;
+        unpublishDir();
+        state = d.state;
+        NET.ownDigits = ''; NET.dirSub = null; NET.presSub = false;
+        if (d.global && Array.isArray(d.global.contacts)) { GLOBAL.contacts = d.global.contacts; GLOBAL.blocked = Array.isArray(d.global.blocked) ? d.global.blocked : []; saveGlobal(); }
+        state.profile.settings = Object.assign(defaultSettings(), state.profile.settings || {});
+        if (state.profile.pin === undefined) state.profile.pin = '';
+        save();
+        closeModal();
+        applyTheme(); applyAccent(); applyProfile(); ui.infoOpen = false; renderInfo(); renderList(true);
+        if (state.profile.loggedIn) { subscribeOwn(); publishDir(); selectChat(state.session.selectedId && getChat(state.session.selectedId) ? state.session.selectedId : 'saved', { keepFocus: true }); openSettingsTab('main'); }
+        else { showAuth('phone'); }
+        toast('Данные восстановлены из копии');
+      } catch (e) { toast('Не удалось прочитать файл копии'); }
+    };
+    r.readAsText(file);
+  }
+  var audioCtx = null;
+  function playNotifySound() {
+    if (state.profile.sound === false) return;
+    try {
+      var AC = window.AudioContext || window.webkitAudioContext;
+      if (!AC) return;
+      if (!audioCtx) audioCtx = new AC();
+      if (audioCtx.state === 'suspended') audioCtx.resume();
+      var t0 = audioCtx.currentTime;
+      [880, 1175].forEach(function (freq, i) {
+        var o = audioCtx.createOscillator(), g = audioCtx.createGain();
+        o.type = 'sine'; o.frequency.value = freq;
+        g.gain.setValueAtTime(0.0001, t0 + i * 0.13);
+        g.gain.exponentialRampToValueAtTime(0.08, t0 + i * 0.13 + 0.02);
+        g.gain.exponentialRampToValueAtTime(0.0001, t0 + i * 0.13 + 0.16);
+        o.connect(g); g.connect(audioCtx.destination);
+        o.start(t0 + i * 0.13); o.stop(t0 + i * 0.13 + 0.2);
+      });
+    } catch (e) {}
+  }
+  function notifyDesktop(chat, text) {
+    try {
+      if (state.profile.settings && state.profile.settings.desktopNotify === false) return;
+      if (typeof Notification === 'undefined' || Notification.permission !== 'granted') return;
+      var nt = new Notification((chat && chat.name) || 'Telegram You', { body: String(text || '').slice(0, 140), icon: 'assets/icon.png', tag: 'ty-' + (chat && chat.id) });
+      nt.onclick = function () { try { window.focus(); selectChat(chat.id); } catch (e) {} try { nt.close(); } catch (e) {} };
+    } catch (e) {}
+  }
+  function notifyPermText() {
+    if (typeof Notification === 'undefined') return 'Ваш браузер не поддерживает системные уведомления.';
+    if (Notification.permission === 'granted') return 'Уведомления разрешены — они появятся, когда окно свёрнуто или не в фокусе.';
+    if (Notification.permission === 'denied') return 'Уведомления запрещены в настройках браузера.';
+    return 'Уведомления ещё не разрешены — нажмите кнопку выше.';
+  }
+  function quickRepliesList() {
+    var S = state.profile.settings || {};
+    return Array.isArray(S.quickReplies) ? S.quickReplies : [];
+  }
+  function hideQuickPopup() {
+    var p = $('#emojiPanel');
+    if (p && p.getAttribute('data-mode') === 'quick') { p.hidden = true; p.removeAttribute('data-mode'); var b = $('#btnEmoji'); if (b) b.classList.remove('on'); }
+  }
+  function updateQuickPopup() {
+    var p = $('#emojiPanel'); if (!p) return;
+    var ta = $('#msgInput'); var v = ta ? ta.value : '';
+    if (v.charAt(0) !== '/' || v.length > 24 || /\n/.test(v)) { hideQuickPopup(); return; }
+    var q = v.slice(1).toLowerCase().trim();
+    var list = quickRepliesList().filter(function (t) { return !q || String(t).toLowerCase().indexOf(q) !== -1; }).slice(0, 8);
+    if (!list.length) { hideQuickPopup(); return; }
+    p.setAttribute('data-mode', 'quick');
+    p.innerHTML = '<div class="pub-sec-title" style="grid-column:1/-1;padding:8px 12px 2px">Быстрые ответы</div>' + list.map(function (t) { return '<button type="button" data-quick="' + esc(t) + '" style="grid-column:1/-1;justify-content:flex-start;font-size:13px;padding:8px 12px;border-radius:12px">' + esc(t) + '</button>'; }).join('');
+    p.hidden = false; var eb = $('#btnEmoji'); if (eb) eb.classList.add('on');
+  }
+  function createPollMessage(chat, spec) {
+    if (!chat) return;
+    var parts = String(spec || '').split('|').map(function (x) { return x.trim(); }).filter(Boolean);
+    var q = parts[0] || 'Опрос';
+    var opts = parts.slice(1).slice(0, 10);
+    if (!opts.length) opts = ['За', 'Против'];
+    if (opts.length < 2) opts.push('Против');
+    var m = pushMessage(chat.id, { from: 'me', type: 'poll', poll: { q: q, options: opts.map(function (t) { return { t: t, votes: [] }; }) } });
+    setPreview(chat.id, 'Вы: Опрос: ' + q);
+    $('#msgInput').value = ''; autosize(); hideQuickPopup();
+    renderList(); renderMessages(); renderHeader(); save();
+    if (chat.type === 'user' && chat.phone) {
+      var evId = publishOnlineEvent(chat, { type: 'poll', poll: { q: q, options: opts }, fromName: state.profile.name || 'Пользователь', fromVerified: !!state.profile.verified, fromDev: !!state.profile.dev, time: m.time || Date.now() });
+      if (evId) { m.netId = evId; m.online = true; save(); }
+    }
+    toast('Опрос создан: ' + q);
+  }
+  function votePoll(chat, msgId, optIdx) {
+    if (!chat) return;
+    var m = chat.messages.filter(function (x) { return x.id === msgId; })[0];
+    if (!m || !m.poll) return;
+    var myVoter = state.profile.loggedIn ? myDigits() : 'me';
+    var wasSame = false;
+    m.poll.options.forEach(function (o) {
+      o.votes = o.votes || [];
+      var idx = o.votes.indexOf(myVoter);
+      if (idx !== -1) { o.votes.splice(idx, 1); if (o === m.poll.options[optIdx]) wasSame = true; }
+    });
+    var on = false;
+    if (!wasSame && m.poll.options[optIdx]) { m.poll.options[optIdx].votes.push(myVoter); on = true; }
+    renderMessages(false); save();
+    if (m.online && m.netId && chat.type === 'user' && chat.phone) {
+      publishOnlineEvent(chat, { action: 'pollvote', target: m.netId, option: optIdx, on: on, voter: myVoter, time: Date.now() });
+    }
+  }
+  function applyOnlinePollVote(fromDigits, p) {
+    var chat = findOnlineChat(fromDigits);
+    if (!chat || !p.target) return;
+    var m = chat.messages.filter(function (x) { return x.netId === p.target; })[0];
+    if (!m || !m.poll) return;
+    var voter = String(p.voter || fromDigits);
+    m.poll.options.forEach(function (o) { o.votes = o.votes || []; var i = o.votes.indexOf(voter); if (i !== -1) o.votes.splice(i, 1); });
+    if (p.on && m.poll.options[p.option]) m.poll.options[p.option].votes.push(voter);
+    if (isActive(chat.id)) renderMessages(false);
+    save();
+  }
+  function sendOnlineSticker(chat, m) {
+    if (!chat || !chat.phone || !m || !NET.connected || !NET.client) return;
+    var SP = state.profile;
+    var evId = publishOnlineEvent(chat, { type: 'sticker', emoji: m.emoji, fromName: SP.name || 'Пользователь', fromVerified: !!SP.verified, fromDev: !!SP.dev, fromHideAvatar: !fieldVisible('avatar', normalizePhone(chat.phone)), time: m.time || Date.now() });
+    if (evId) { m.netId = evId; m.online = true; save(); }
+  }
+  var LOCK = { locked: false, last: Date.now() };
+  function passcodeOn() { var S = state.profile.settings || {}; return !!(S.passcode && state.profile.pin); }
+  function showLock() {
+    if (!passcodeOn() || LOCK.locked || !state.profile.loggedIn) return;
+    var scr = $('#authScreen'), body = $('#authBody');
+    if (!scr || !body) return;
+    LOCK.locked = true;
+    scr.hidden = false;
+    body.innerHTML = '<h1 class="auth-title">Введите код-пароль</h1><p class="auth-sub">Telegram You заблокирован. Введите 4 цифры, чтобы продолжить.</p>' +
+      '<input class="auth-code" id="lockPin" inputmode="numeric" maxlength="4" placeholder="••••" autocomplete="off" aria-label="Код-пароль">' +
+      '<div class="auth-error" id="lockError"></div>' +
+      '<button type="button" class="auth-btn" id="lockGo">Разблокировать</button>' +
+      '<div><button type="button" class="auth-link" id="lockLogout">Выйти из аккаунта</button></div>';
+    var inp = $('#lockPin');
+    function tryUnlock() {
+      var v = String(inp.value || '').replace(/\D/g, '').slice(0, 4);
+      if (v.length !== 4) { $('#lockError').textContent = 'Введите 4 цифры'; return; }
+      if (v !== String(state.profile.pin || '')) { $('#lockError').textContent = 'Неверный код-пароль'; inp.value = ''; return; }
+      LOCK.locked = false; LOCK.last = Date.now(); scr.hidden = true; body.innerHTML = '';
+    }
+    $('#lockGo').addEventListener('click', tryUnlock);
+    inp.addEventListener('keydown', function (e) { if (e.key === 'Enter') tryUnlock(); });
+    $('#lockLogout').addEventListener('click', function () {
+      if (!window.confirm('Выйти из аккаунта?')) return;
+      LOCK.locked = false; scr.hidden = true; body.innerHTML = '';
+      unpublishDir(); state.profile.loggedIn = false; state.session.nav = 'chats'; save(); subscribeOwn(); showAuth('phone');
+    });
+    setTimeout(function () { try { inp.focus(); } catch (e) {} }, 80);
+  }
+
   /* ---------- События ---------- */
   function bind() {
     bindSettingsTab();
     listEl.addEventListener('click', function (e) {
+      var mhit = e.target.closest('.msg-hit');
+      if (mhit) {
+        var hcid = mhit.getAttribute('data-chat');
+        var hmid = mhit.getAttribute('data-msg-id');
+        selectChat(hcid);
+        setTimeout(function () {
+          var hnode = msgEl.querySelector('.msg[data-msg="' + hmid + '"]');
+          if (hnode) { hnode.scrollIntoView({ behavior: 'smooth', block: 'center' }); hnode.classList.remove('flash'); void hnode.offsetWidth; hnode.classList.add('flash'); }
+        }, 140);
+        return;
+      }
       var cbtn = e.target.closest('.contact-item[data-contact]');
       if (cbtn) { openContactChat(cbtn.getAttribute('data-contact')); return; }
       var ph = e.target.closest('.pub-item[data-phone]');
@@ -2930,6 +3403,8 @@
     var ta = $('#msgInput');
     ta.addEventListener('input', function () {
       autosize();
+      notifyTyping();
+      updateQuickPopup();
       var c = activeChat();
       if (!c) return;
       var hadDraft = !!c.draft;
@@ -2962,14 +3437,24 @@
     $('#btnEmoji').addEventListener('click', toggleEmoji);
 
     $('#emojiPanel').addEventListener('click', function (e) {
+      var qb = e.target.closest('[data-quick]');
+      if (qb) {
+        var taQ = $('#msgInput');
+        taQ.value = qb.getAttribute('data-quick');
+        taQ.dispatchEvent(new Event('input', { bubbles: true }));
+        $('#emojiPanel').hidden = true; $('#emojiPanel').removeAttribute('data-mode'); $('#btnEmoji').classList.remove('on');
+        taQ.focus(); try { taQ.setSelectionRange(taQ.value.length, taQ.value.length); } catch (err) {}
+        return;
+      }
       var b = e.target.closest('[data-emoji]');
       if (!b) return;
       var c = activeChat();
       if (!c) return;
-      pushMessage(c.id, { from: 'me', type: 'sticker', emoji: b.getAttribute('data-emoji') });
+      var smsg = pushMessage(c.id, { from: 'me', type: 'sticker', emoji: b.getAttribute('data-emoji') });
       setPreview(c.id, 'Вы: Стикер ' + b.getAttribute('data-emoji'));
-      $('#emojiPanel').hidden = true; $('#btnEmoji').classList.remove('on');
+      $('#emojiPanel').hidden = true; $('#emojiPanel').removeAttribute('data-mode'); $('#btnEmoji').classList.remove('on');
       renderList(); renderMessages(); save();
+      if (c.type === 'user' && c.phone) sendOnlineSticker(c, smsg);
     });
     document.addEventListener('click', function (e) {
       var p = $('#emojiPanel');
@@ -2991,6 +3476,8 @@
         if (fk === '__self__') openProfile(); else openAccountProfile(fk || '');
         return;
       }
+      var pollBtn = e.target.closest('.poll-opt');
+      if (pollBtn) { votePoll(activeChat(), pollBtn.getAttribute('data-poll-msg'), parseInt(pollBtn.getAttribute('data-poll-opt'), 10)); return; }
       var reactBtn = e.target.closest('.react-chip');
       if (reactBtn) { toggleReaction(activeChat(), reactBtn.getAttribute('data-react-msg'), reactBtn.getAttribute('data-emoji')); return; }
       var voice = e.target.closest('[data-voice]');
@@ -3027,6 +3514,8 @@
       var a = act.getAttribute('data-info-act');
       if (a === 'mute') { c.muted = !c.muted; }
       if (a === 'pin') { c.pinned = !c.pinned; }
+      if (a === 'archive') { c.archived = !c.archived; renderHeader(); renderList(); renderInfo(); save(); toast(c.archived ? 'Чат в архиве' : 'Чат возвращён из архива'); return; }
+      if (a === 'export') { exportChatTxt(c); return; }
       if (a === 'call') { startCall(c.id); return; }
       if (a === 'clear') {
         if (!window.confirm('Очистить историю чата «' + c.name + '»?')) return;
@@ -3888,6 +4377,16 @@
     if (window.innerWidth > 960) $('#appFrame').classList.remove('chat-open');
   });
 
+  window.addEventListener('pointerdown', function () { LOCK.last = Date.now(); }, true);
+  window.addEventListener('keydown', function () { LOCK.last = Date.now(); }, true);
+  setInterval(function () {
+    if (!state.profile.loggedIn || LOCK.locked || !passcodeOn()) return;
+    var Sl = state.profile.settings || {};
+    var mins = Sl.autoLock === 'never' ? 0 : parseInt(Sl.autoLock || '5', 10);
+    if (mins && Date.now() - LOCK.last > mins * 60000) showLock();
+  }, 15000);
+  if (state.profile.loggedIn && passcodeOn()) showLock();
+  window.addEventListener('pagehide', function () { if (NET.connected && state.profile.loggedIn) publishPresence(false); });
   window.addEventListener('online', function () { renderNetUi(); if (!NET.connected) { netDisconnect(); netConnect(); } });
   window.addEventListener('offline', function () { netDisconnect(); renderNetUi(); });
   renderNetUi();

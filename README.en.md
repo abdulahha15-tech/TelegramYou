@@ -24,6 +24,20 @@
 - **Settings**: themes (dark, light, Ocean, Sunset), accent colours, notifications, privacy, security, data.
 - **Saved messages** — personal notes.
 
+### What's new in 2.0
+
+- **Online extras.** The other party sees "typing…", "online" / "last seen recently", and profile changes (name, avatar, description) update live. Your own messages can be **edited** and **deleted for everyone** — the change reaches the other person in real time.
+- **Polls.** Send `/poll Question | Option 1 | Option 2` (or `/опрос …`) — the chat shows a poll with option buttons and vote counts; votes are synced online.
+- **Chat archive.** "Архивировать чат" in the chat info panel; archived chats appear in a separate "Архив" section of the list.
+- **Chat export.** "Экспорт переписки" in the chat info panel saves the conversation as a `.txt` file.
+- **Backup.** Settings → Data & storage: download a JSON backup and restore from it (chats, profile, settings).
+- **Windows notifications and sound.** A new message in an inactive chat triggers a system notification and a soft sound; grant permission in Settings → Notifications & input.
+- **Quick replies.** Type `/` in the message box to see canned replies, editable in the notification settings.
+- **Who can message me** (everyone / contacts only / favourites only) — unwanted incoming messages are dropped.
+- **Auto-delete messages** (after 1/7/30 days) and **media retention** (week / month / forever).
+- **Passcode lock** on launch with auto-lock after 1/5/15 minutes.
+- **Message search** — search results include a "Сообщения" section that jumps to matching messages.
+
 The app works **online only**: without internet it shows a "Waiting for network…" screen and opens as soon as a connection appears.
 
 ## Screenshots

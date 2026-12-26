@@ -77,7 +77,7 @@ Remove-Item $bundle -Force
 Write-Host ("TelegramYou.exe: {0} KB" -f [math]::Round((Get-Item $outExe).Length / 1KB))
 
 $readme = @"
-Telegram You 2.7 - tvoj messendzher v stile Material 3 Expressive
+Telegram You 2.8 - tvoj messendzher v stile Material 3 Expressive
 ================================================================
 Zapusk: TelegramYou.exe (otkroet okno prilozheniya-bez-ramok cherez Microsoft Edge).
 Trebuet Windows 10/11 i ustanovlennyj Microsoft Edge (est v sisteme po umolchaniyu).

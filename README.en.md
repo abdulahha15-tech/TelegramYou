@@ -24,6 +24,10 @@
 - **Settings**: themes (dark, light, Ocean, Sunset), accent colours, notifications, privacy, security, data.
 - **Saved messages** — personal notes.
 
+### What's new in 2.8
+
+- **The microphone works in calls.** Previously the app window (Edge in `--app` mode on `file://`) blocked the microphone permission request. Now the launcher starts the browser with microphone access pre-granted and autoplay enabled. If an error occurs, a clear reason is shown: microphone not found, busy in another app, or blocked.
+
 ### What's new in 2.7
 
 - **Real Windows notifications.** The launcher keeps a tray icon and shows native Windows notifications (Action Center): incoming call, missed call, and new messages in the background. The incoming-call notification now appears **for the person being called**, including the offline case ("Missed call"). Removed the `--disable-notifications` flag that previously blocked browser notifications.

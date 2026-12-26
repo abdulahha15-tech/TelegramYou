@@ -2120,6 +2120,14 @@
     recState.chunks = [];
     setRecUi(false);
   }
+  function micErrorText(err) {
+    var n = (err && err.name) || '';
+    if (n === 'NotAllowedError' || n === 'PermissionDeniedError' || n === 'SecurityError') return 'Нет доступа к микрофону — разрешите микрофон для Telegram You в параметрах браузера и Windows';
+    if (n === 'NotFoundError' || n === 'DevicesNotFoundError') return 'Микрофон не найден — подключите микрофон и повторите';
+    if (n === 'NotReadableError' || n === 'TrackStartError') return 'Микрофон занят другим приложением — закройте его и повторите';
+    if (n === 'OverconstrainedError') return 'Микрофон не поддерживает нужные параметры';
+    return 'Нет доступа к микрофону' + (n ? ' (' + n + ')' : '');
+  }
   function startVoiceRecording() {
     var chat = activeChat();
     if (!chat) return;
@@ -2156,9 +2164,10 @@
         var tEl = $('#recTime'); if (tEl) tEl.textContent = fmtDur(sec);
         if (sec >= REC_MAX_SEC) finishVoiceRecording(false);
       }, 200);
-    }).catch(function () {
+    }).catch(function (err) {
       cleanupRec();
-      toast('Нет доступа к микрофону — разрешите его для приложения');
+      try { console.error('[mic] getUserMedia failed:', err && err.name, err && err.message); } catch (e) {}
+      toast(micErrorText(err));
     });
   }
   function finishVoiceRecording(cancel) {
@@ -2275,10 +2284,17 @@
   }
   function attachLocalAudio() {
     if (!callState.pc) return Promise.resolve();
+    if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
+      toast('Микрофон недоступен в этом окружении — звонок без звука');
+      return Promise.resolve();
+    }
     return navigator.mediaDevices.getUserMedia({ audio: true }).then(function (stream) {
       callState.local = stream;
       stream.getTracks().forEach(function (tr) { callState.pc.addTrack(tr, stream); });
-    }).catch(function () { toast('Нет доступа к микрофону — звонок без звука'); });
+    }).catch(function (err) {
+      try { console.error('[mic] call getUserMedia failed:', err && err.name, err && err.message); } catch (e) {}
+      toast(micErrorText(err) + ' — звонок без звука');
+    });
   }
     function callSignal(action, extra, retain) {
     if (!NET.connected || !NET.client || !callState.to || !callState.callId) return '';
@@ -2761,7 +2777,7 @@
     if (page === 'about') {
       return '<div class="set-card"><h4>О программе</h4>' +
         '<div class="info-row"><span>Приложение</span><span>Telegram You</span></div>' +
-        '<div class="info-row"><span>Версия</span><span>2.7</span></div>' +
+        '<div class="info-row"><span>Версия</span><span>2.8</span></div>' +
         '<div class="info-row"><span>Режим</span><span id="aboutNetMode">' + onlineModeLabel() + '</span></div>' +
         '<div class="info-row"><span>Погода</span><span>Open-Meteo</span></div>' +
         '<p class="set-note" style="margin-top:8px">Онлайн-мессенджер в стиле Material 3 Expressive. Работает только через интернет: сообщения, поиск людей по номеру телефона и прогноз погоды идут в реальном времени.</p></div>';

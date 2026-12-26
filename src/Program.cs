@@ -22,7 +22,7 @@ namespace TelegramYouLauncher
         [DllImport("user32.dll")]
         private static extern bool SetForegroundWindow(IntPtr h);
 
-        private const string AppVersion = "2.7";
+        private const string AppVersion = "2.8";
         private const string UpdateRepo = "abdulahha15-tech/TelegramYou";
         private static string UpdateDir { get { return Path.Combine(LocalAppData, "TelegramYou", "update"); } }
 
@@ -413,6 +413,9 @@ namespace TelegramYouLauncher
                         if (engine.Name == "edge")
                             sb.Append("--disable-features=msEdgeFirstRunExperience,msImplicitSignin,msEdgeOnRamp,EdgeCollections,msEdgeShoppingAssist,EdgeWallet,EdgeSidebar,msEdgeCopilot ");
                         sb.Append("--disable-extensions ");
+                        // Микрофон и звук звонка: окно --app не показывает запрос доступа к микрофону (а для file:// он и вовсе блокируется),
+                        // поэтому заранее разрешаем доступ к реальному микрофону и автовоспроизведение звука.
+                        sb.Append("--use-fake-ui-for-media-stream --autoplay-policy=no-user-gesture-required ");
                         if (debug) sb.Append("--remote-debugging-port=9333 ");
                         // Opera и Opera GX игнорируют --app (открывают стартовую страницу), поэтому
                         // там открываем обычное окно с адресом приложения.

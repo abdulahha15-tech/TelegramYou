@@ -7,7 +7,7 @@
 [![License: not set](https://img.shields.io/badge/license-not%20set-9C84B8)](#лицензия)
 [![Platform](https://img.shields.io/badge/platform-Windows%2010%2F11-7B3FB8)](#скачать-и-запустить)
 
-**[Скачать для Windows](https://github.com/abdulahha15-tech/TelegramYou/releases/latest/download/TelegramYou-portable.zip)** · [Сайт проекта](https://abdulahha15-tech.github.io/TelegramYou/) · [English version](README.en.md)
+**[Скачать для Windows](https://github.com/abdulahha15-tech/TelegramYou/releases/latest/download/TelegramYou-portable.zip)** · **[Скачать для Android (APK)](https://github.com/abdulahha15-tech/TelegramYou/releases/latest/download/TelegramYou-android.apk)** · [Сайт проекта](https://abdulahha15-tech.github.io/TelegramYou/) · [English version](README.en.md)
 
 ![Telegram You — обложка](docs/cover.png)
 
@@ -70,6 +70,16 @@
 **Ярлык на рабочем столе.** `TelegramYou.exe` теперь самодостаточный: интерфейс встроен внутрь файла. Скопируйте один `TelegramYou.exe` (1,3 МБ) куда угодно — на рабочий стол, в папку — или создайте ярлык: при запуске приложение само распакует интерфейс в `%LOCALAPPDATA%\TelegramYou\app` и откроется. Папка `www` рядом больше не обязательна (но если она есть, используется она).
 
 Готовая сборка также лежит в папке [`dist`](dist): `TelegramYou.exe` + `www\`.
+
+### Android-версия (APK)
+
+В релизе есть `TelegramYou-android.apk` — та же онлайн-версия TG You для телефонов и планшетов на Android 7+ (интерфейс в WebView, те же чаты, контакты, погода, опросы и вложения). Как установить:
+
+1. Скачайте [`TelegramYou-android.apk`](https://github.com/abdulahha15-tech/TelegramYou/releases/latest/download/TelegramYou-android.apk) и откройте файл на телефоне.
+2. Если система спросит — разрешите установку из неизвестных источников для браузера или проводника.
+3. Запустите «Telegram You» с рабочего стола: приложение работает онлайн, как и версия для Windows.
+
+Исходники Android-проекта — в папке [`android`](android): `src\com\telegramyou\app\MainActivity.java` (WebView-обёртка с выбором файлов и микрофоном), `AndroidManifest.xml`, ресурсы и скрипт сборки `android\build-apk.ps1` (нужны Android SDK build-tools 34, platform android-34 и JDK 21). На узких экранах навигация переносится в нижнюю панель.
 
 ## Как это устроено
 

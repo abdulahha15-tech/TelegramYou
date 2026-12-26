@@ -5,7 +5,7 @@
 [![Release](https://img.shields.io/github/v/release/abdulahha15-tech/TelegramYou?color=7B3FB8&label=release)](https://github.com/abdulahha15-tech/TelegramYou/releases/latest)
 [![Downloads](https://img.shields.io/github/downloads/abdulahha15-tech/TelegramYou/total?color=FF8FC4&label=downloads)](https://github.com/abdulahha15-tech/TelegramYou/releases)
 
-**[Download for Windows](https://github.com/abdulahha15-tech/TelegramYou/releases/latest/download/TelegramYou-portable.zip)** · [Project site](https://abdulahha15-tech.github.io/TelegramYou/) · [Русская версия](README.md)
+**[Download for Windows](https://github.com/abdulahha15-tech/TelegramYou/releases/latest/download/TelegramYou-portable.zip)** · **[Download for Android (APK)](https://github.com/abdulahha15-tech/TelegramYou/releases/latest/download/TelegramYou-android.apk)** · [Project site](https://abdulahha15-tech.github.io/TelegramYou/) · [Русская версия](README.md)
 
 ![Telegram You cover](docs/cover.png)
 
@@ -66,6 +66,16 @@ The app works **online only**: without internet it shows a "Waiting for network�
 Requires Windows 10/11 and any modern browser: **Microsoft Edge** (default), **Google Chrome**, **Opera / Opera GX**, **Firefox**, **Brave**, **Yandex Browser** or **Vivaldi**. The launcher picks an installed browser automatically. Force a specific one with `TelegramYou.exe --browser=chrome` (`edge`, `opera`, `operagx`, `firefox`, `brave`, `yandex`, `vivaldi`) or put its name into `%LOCALAPPDATA%\TelegramYou\browser.txt`. Edge, Chrome, Brave, Yandex and Vivaldi open the app in a frameless window; Opera / Opera GX and Firefox — in a regular window.
 
 **Desktop shortcut.** `TelegramYou.exe` is now self-contained: the UI is embedded inside the file. Copy the single `TelegramYou.exe` (1.3 MB) anywhere — desktop, a folder — or create a shortcut: on launch it unpacks the UI to `%LOCALAPPDATA%\TelegramYou\app` and opens. The `www` folder next to it is optional (if present, it is used).
+
+### Android version (APK)
+
+The release includes `TelegramYou-android.apk` — the same TG You online experience for Android 7+ phones and tablets (WebView shell with the same chats, contacts, weather, polls and attachments). To install:
+
+1. Download [`TelegramYou-android.apk`](https://github.com/abdulahha15-tech/TelegramYou/releases/latest/download/TelegramYou-android.apk) and open it on your phone.
+2. Allow installation from unknown sources if prompted.
+3. Launch "Telegram You" from the home screen — the app is online-only, just like the Windows build.
+
+Android sources live in [`android`](android): `src\com\telegramyou\app\MainActivity.java` (WebView shell with file picker and microphone support), `AndroidManifest.xml`, resources and `android\build-apk.ps1` (requires Android SDK build-tools 34, platform android-34 and JDK 21). On narrow screens navigation moves to a bottom bar.
 
 ## How it works
 

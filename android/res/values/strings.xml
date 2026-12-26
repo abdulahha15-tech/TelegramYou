@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">Telegram You</string>
+    <color name="bg">#FF130A1D</color>
+    <color name="accent">#FFB99BFA</color>
+</resources>

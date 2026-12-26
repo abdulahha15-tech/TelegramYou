@@ -1008,6 +1008,20 @@ body.theme-dark .dev-badge { color: #C9A6FF; }
 .ci-top { display: flex; align-items: center; min-width: 0; }
 textarea.input { resize: vertical; min-height: 74px; line-height: 1.45; }
 
+/* ---------- Мобильная раскладка (телефон / Android APK) ---------- */
+@media (max-width: 900px) {
+  .app, .app.with-info { inset: 0; gap: 0; grid-template-columns: minmax(0, 1fr); grid-template-rows: minmax(0, 1fr) auto; }
+  .app > .rail { display: flex; flex-direction: row; grid-column: 1; grid-row: 2; align-items: center; justify-content: space-around; gap: 4px; padding: 6px 10px; padding-bottom: calc(6px + env(safe-area-inset-bottom, 0px)); border-radius: 0; background: var(--card-2); box-shadow: none; z-index: 4; }
+  .rail-logo, .rail-spacer { display: none; }
+  .rail-btn { width: 52px; height: 46px; border-radius: 16px; }
+  .rail-btn.active { height: 46px; border-radius: 16px; }
+  .rail-me { width: 42px; height: 42px; }
+  .app > .sidebar, .app > .main { grid-column: 1; grid-row: 1; border-radius: 0; }
+  .app > .info { border-radius: 22px; z-index: 30; }
+  .composer { padding: 8px 10px 12px; }
+  .side-head { padding: 14px 14px 6px; }
+}
+
 /* ---------- Опросы ---------- */
 .poll-box { display: flex; flex-direction: column; gap: 6px; margin-top: 6px; min-width: 210px; }
 .poll-opt { display: block; text-align: left; padding: 8px 12px; border-radius: 12px; border: 0; background: var(--card-3); color: var(--plum); font-size: 13.5px; font-weight: 600; cursor: pointer; transition: background 0.25s var(--ease-emph), transform 0.3s var(--ease-spring); }

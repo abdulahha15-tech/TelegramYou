@@ -2,3 +2,6 @@
 build/
 *.zip
 *.log
+
+android/assets/www/
+*.idsig

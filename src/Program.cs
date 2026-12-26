@@ -114,6 +114,16 @@ namespace TelegramYouLauncher
             t.Start();
         }
 
+        private static void UpdLog(string s)
+        {
+            try
+            {
+                Directory.CreateDirectory(UpdateDir);
+                File.AppendAllText(Path.Combine(UpdateDir, "update.log"), DateTime.Now.ToString("yyyy-MM-dd HH:mm:ss") + " " + s + Environment.NewLine, Encoding.UTF8);
+            }
+            catch { }
+        }
+
         private static void UpdateCheckWorker()
         {
             try
@@ -131,9 +141,9 @@ namespace TelegramYouLauncher
                 using (var sr = new StreamReader(resp.GetResponseStream(), Encoding.UTF8))
                     json = sr.ReadToEnd();
                 var m = Regex.Match(json, "\"tag_name\"\\s*:\\s*\"v?([0-9][0-9.]*)\"");
-                if (!m.Success) return;
+                if (!m.Success) { UpdLog("no tag in api response"); return; }
                 string latest = m.Groups[1].Value;
-                if (CompareVersions(latest, AppVersion) <= 0) return;
+                if (CompareVersions(latest, AppVersion) <= 0) { UpdLog("up to date (" + AppVersion + ", latest " + latest + ")"); return; }
 
                 Directory.CreateDirectory(UpdateDir);
                 string dl = "https://github.com/" + UpdateRepo + "/releases/latest/download/TelegramYou.exe";
@@ -145,12 +155,13 @@ namespace TelegramYouLauncher
                     wc.DownloadFile(dl, tmp);
                 }
                 var fi = new FileInfo(tmp);
-                if (!fi.Exists || fi.Length < 100000) { try { fi.Delete(); } catch { } return; }
+                if (!fi.Exists || fi.Length < 100000) { try { fi.Delete(); } catch { } UpdLog("downloaded file too small"); return; }
                 if (File.Exists(dst)) File.Delete(dst);
                 File.Move(tmp, dst);
                 File.WriteAllText(Path.Combine(UpdateDir, "version.txt"), latest, Encoding.UTF8);
+                UpdLog("downloaded " + latest + " (" + fi.Length + " bytes)");
             }
-            catch { }
+            catch (Exception ex) { UpdLog("ERR " + ex.GetType().Name + ": " + ex.Message); }
         }
 
         private class Engine

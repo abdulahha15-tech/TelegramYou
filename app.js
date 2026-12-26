@@ -604,7 +604,7 @@
   function onNetConnected() {
     if (!NET.client) return;
     subscribeOwn();
-    if (state.profile.loggedIn) { publishDir(); ensureNotifyPermission(); }
+    if (state.profile.loggedIn) { publishDir(); ensureNotifyPermission(); bgReportState(); }
     if (NET.dirQuery) subscribeDir(NET.dirQuery);
     ensureUsersSub();
   }
@@ -2777,7 +2777,7 @@
     if (page === 'about') {
       return '<div class="set-card"><h4>О программе</h4>' +
         '<div class="info-row"><span>Приложение</span><span>Telegram You</span></div>' +
-        '<div class="info-row"><span>Версия</span><span>2.8</span></div>' +
+        '<div class="info-row"><span>Версия</span><span>2.9</span></div>' +
         '<div class="info-row"><span>Режим</span><span id="aboutNetMode">' + onlineModeLabel() + '</span></div>' +
         '<div class="info-row"><span>Погода</span><span>Open-Meteo</span></div>' +
         '<p class="set-note" style="margin-top:8px">Онлайн-мессенджер в стиле Material 3 Expressive. Работает только через интернет: сообщения, поиск людей по номеру телефона и прогноз погоды идут в реальном времени.</p></div>';
@@ -3719,6 +3719,20 @@
       });
     } catch (e) {}
   }
+  /* Сообщаем лаунчеру, кто вошёл в аккаунт: пока окно закрыто, лаунчер сам слушает звонки на этот номер
+     и показывает уведомление Windows о входящем звонке. */
+  var _bgTimer = null;
+  function bgReportState() {
+    try {
+      if (!_bgTimer) _bgTimer = setInterval(function () { bgReportState(); }, 60000);
+      var p = state.profile || {};
+      var d = p.loggedIn ? myDigits() : '';
+      var nm = p.name || '';
+      var en = (d && !(p.settings && p.settings.desktopNotify === false)) ? '1' : '0';
+      var u = 'http://127.0.0.1:47821/state?digits=' + encodeURIComponent(en === '1' ? d : '') + '&name=' + encodeURIComponent(nm) + '&enabled=' + en + '&t=' + Date.now();
+      try { fetch(u, { mode: 'no-cors', cache: 'no-store' }).catch(function () {}); } catch (e) {}
+    } catch (e) {}
+  }
   /* Нативное уведомление Windows: шлём событие в лаунчер (он показывает системное уведомление в области уведомлений). */
   function nativeNotifyWin(title, text) {
     try {
@@ -3843,7 +3857,7 @@
     $('#lockLogout').addEventListener('click', function () {
       if (!window.confirm('Выйти из аккаунта?')) return;
       LOCK.locked = false; scr.hidden = true; body.innerHTML = '';
-      unpublishDir(); state.profile.loggedIn = false; state.session.nav = 'chats'; save(); subscribeOwn(); showAuth('phone');
+      unpublishDir(); state.profile.loggedIn = false; state.session.nav = 'chats'; save(); subscribeOwn(); bgReportState(); showAuth('phone');
     });
     setTimeout(function () { try { inp.focus(); } catch (e) {} }, 80);
   }
@@ -4939,6 +4953,7 @@
     var scr = $('#authScreen');
     if (scr) scr.hidden = true;
     if ($('#smsPop')) $('#smsPop').hidden = true;
+    bgReportState();
     applyProfile();
     renderList(true);
     if (state.session.nav === 'settings') { renderHeader(); openSettingsTab('main'); }

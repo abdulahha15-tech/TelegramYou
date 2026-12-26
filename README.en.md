@@ -24,6 +24,10 @@
 - **Settings**: themes (dark, light, Ocean, Sunset), accent colours, notifications, privacy, security, data.
 - **Saved messages** — personal notes.
 
+### What's new in 2.9
+
+- **Windows notifications now arrive even when Telegram You is closed.** The launcher shows its own always-on-top notification card in the bottom-right corner (visible even if Windows suppresses toast banners), auto-enables Windows notifications if they were turned off, and keeps a tray icon. While the app window is closed, the launcher stays in the tray and listens for incoming calls to your number: a call shows a "Name is calling you" notification, a missed call shows "Missed call from …". Clicking the notification, double-clicking the tray icon or launching the shortcut again reopens Telegram You. Microphone access is pre-granted and no longer asked again for voice messages or calls; the app window fits the screen.
+
 ### What's new in 2.8
 
 - **The microphone works in calls.** Previously the app window (Edge in `--app` mode on `file://`) blocked the microphone permission request. Now the launcher starts the browser with microphone access pre-granted and autoplay enabled. If an error occurs, a clear reason is shown: microphone not found, busy in another app, or blocked.

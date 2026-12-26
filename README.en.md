@@ -24,6 +24,13 @@
 - **Settings**: themes (dark, light, Ocean, Sunset), accent colours, notifications, privacy, security, data.
 - **Saved messages** — personal notes.
 
+### What's new in 2.5
+
+- **Chats are saved.** Fixed the reset: on every launch the app deleted personal online chats (mistaking them for old local bots) — now your conversation history survives restarts.
+- **Honest "online" status.** Presence is valid only while fresh heartbeats arrive (every 20 s): if the other person closes the app or disappears, "online" turns off (~65 s even after a crash). Receiving a message no longer marks someone as online.
+- **"Read" only for real.** Read receipts are sent only when the chat is open in the focused window; in the background or minimised, messages stay unread. The "Send read receipts" setting is respected.
+- **Calling an offline person.** The call is delivered through the server (retained): if they open Telegram You within 45 s — it rings and can be answered; later — they get a "Missed call" entry and a Windows notification. The caller sees that the peer is offline; cancelling the call sends no notification.
+
 ### What's new in 2.4
 
 - **A call connects only after Accept.** Previously the call and timer started right after pressing Call — it looked as if the other person had already answered. Now the caller sees **"Calling…"** and hears a ringback tone until the other side presses Accept; only then does the talk timer start. If declined — "The other person declined the call"; no answer in 45 s — "No answer".

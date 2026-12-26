@@ -24,6 +24,10 @@
 - **Settings**: themes (dark, light, Ocean, Sunset), accent colours, notifications, privacy, security, data.
 - **Saved messages** — personal notes.
 
+### What's new in 2.2
+
+- **Search by @username.** Type `@username` (or just a latin username) in the search bar — the app looks it up in the online username index and shows the person under "Поиск по @username": name, `@username`, bio and online status. Click to open a chat and start messaging. Only users whose Settings → Privacy → "@username" visibility is "Everyone" are indexed; changing the username removes the old entry.
+
 ### What's new in 2.1
 
 - **Attachment menu.** The paperclip button now opens a menu: **Photo**, **File** and **Poll** — the file picker opens only after you choose an item (photo picker is filtered to images).

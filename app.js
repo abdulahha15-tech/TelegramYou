@@ -472,7 +472,7 @@
   /* ---------- Онлайн-режим: подключение к онлайн-сети (MQTT) ---------- */
   var NET_BROKERS = ['wss://broker.hivemq.com:8884/mqtt', 'wss://broker.emqx.io:8084/mqtt'];
   var NET_NS = 'tyou/2/';
-  var NET = { client: null, connected: false, connecting: false, idx: 0, retryTimer: null, dirQuery: '', dirSub: null, dir: {}, seen: {}, ownDigits: '', pres: {}, presSub: false, typSent: 0, typTimers: {} };
+  var NET = { client: null, connected: false, connecting: false, idx: 0, retryTimer: null, dirQuery: '', dirSub: null, dir: {}, usersSub: false, users: {}, ownUser: '', seen: {}, ownDigits: '', pres: {}, presSub: false, typSent: 0, typTimers: {} };
   var dirPubTimer = null;
   function myDigits() { return normalizePhone(state.profile.phone); }
   function onlineModeLabel() { return NET.connected ? 'онлайн' : (navigator.onLine === false ? 'ожидание сети' : 'подключение…'); }
@@ -519,7 +519,7 @@
       NET.connecting = false; NET.connected = false;
       try { client.end(true); } catch (e) {}
       if (NET.client === client) NET.client = null;
-      NET.ownDigits = ''; NET.presSub = false; NET.dirSub = null;
+      NET.ownDigits = ''; NET.presSub = false; NET.dirSub = null; NET.usersSub = false;
       netRetry();
     }
     client.on('connect', function () {
@@ -533,7 +533,7 @@
       if (!settled) { fail(); return; }
       if (NET.client === client && NET.connected) {
         NET.connected = false;
-        NET.ownDigits = ''; NET.presSub = false; NET.dirSub = null;
+        NET.ownDigits = ''; NET.presSub = false; NET.dirSub = null; NET.usersSub = false;
         renderNetUi();
         toast('Соединение с сетью потеряно');
         netRetry();
@@ -550,7 +550,7 @@
   function netDisconnect() {
     if (NET.retryTimer) { clearTimeout(NET.retryTimer); NET.retryTimer = null; }
     var c = NET.client; NET.client = null; NET.connected = false; NET.connecting = false;
-    NET.ownDigits = ''; NET.presSub = false; NET.dirSub = null;
+    NET.ownDigits = ''; NET.presSub = false; NET.dirSub = null; NET.usersSub = false;
     try { if (c) c.end(true); } catch (e) {}
   }
   function publishPresenceRaw(digits, online) {
@@ -582,10 +582,14 @@
     subscribeOwn();
     if (state.profile.loggedIn) publishDir();
     if (NET.dirQuery) subscribeDir(NET.dirQuery);
+    ensureUsersSub();
   }
   function unpublishDir() {
     var d = NET.ownDigits || '';
     if (d && NET.connected && NET.client) clearRetained(NET_NS + 'dir/' + d);
+    var un = state.profile && state.profile.loggedIn ? sanitizeUsername(state.profile.username || '') : '';
+    if (un && NET.connected && NET.client) clearRetained(NET_NS + 'users/' + un);
+    if (NET.ownUser) { if (NET.connected && NET.client && NET.ownUser !== un) clearRetained(NET_NS + 'users/' + NET.ownUser); NET.ownUser = ''; }
   }
   function phoneHash(owner, viewer) {
     var str = String(owner) + ':' + String(viewer) + ':tyou';
@@ -643,8 +647,17 @@
     if (!NET.connected || !NET.client || !state.profile.loggedIn) return;
     var d = myDigits();
     if (!d) return;
-    if (((state.profile.settings || {}).profileVisible || 'all') === 'nobody') { clearRetained(NET_NS + 'dir/' + d); return; }
     var P = state.profile, PS = P.settings || (P.settings = defaultSettings());
+    var un = sanitizeUsername(P.username || '');
+    var hiddenAll = (PS.profileVisible || 'all') === 'nobody';
+    if (hiddenAll) {
+      clearRetained(NET_NS + 'dir/' + d);
+      if (un) clearRetained(NET_NS + 'users/' + un);
+      return;
+    }
+    // если юзернейм изменился — убираем старую запись
+    if (NET.ownUser && NET.ownUser !== un) clearRetained(NET_NS + 'users/' + NET.ownUser);
+    NET.ownUser = un;
     var vis = { phone: visAud(PS, 'phone'), username: visAud(PS, 'username'), avatar: visAud(PS, 'avatar'), about: visAud(PS, 'about') };
     var contacts = [];
     myContactDigits().forEach(function (cd) { contacts.push(phoneHash(d, cd)); });
@@ -652,12 +665,39 @@
       digits: d, name: P.name || 'Пользователь', verified: !!P.verified, dev: !!P.dev,
       vis: vis, contacts: contacts, profileVis: (PS.profileVisible || 'all'),
       phone: vis.phone === 'nobody' ? '' : (P.phone || ('+' + d)),
-      username: vis.username === 'nobody' ? '' : (P.username || ''),
+      username: vis.username === 'nobody' ? '' : un,
       about: vis.about === 'nobody' ? '' : (P.about || ''),
       avatar: vis.avatar === 'nobody' ? null : netDirAvatar(),
       ts: Date.now()
     };
     try { NET.client.publish(NET_NS + 'dir/' + d, JSON.stringify(rec), { retain: true, qos: 0 }); } catch (e) {}
+    var urec = buildUserRec();
+    if (urec && urec.username) { try { NET.client.publish(NET_NS + 'users/' + urec.username, JSON.stringify(urec), { retain: true, qos: 0 }); } catch (e) {} }
+  }
+  function buildUserRec() {
+    var P = state.profile;
+    if (!state.profile.loggedIn) return null;
+    var d = myDigits();
+    if (!d) return null;
+    var un = sanitizeUsername(P.username || '');
+    if (!un) return null;
+    var PS = P.settings || (P.settings = defaultSettings());
+    if (visAud(PS, 'username') !== 'all') return null;
+    var vis = { phone: visAud(PS, 'phone'), username: visAud(PS, 'username'), avatar: visAud(PS, 'avatar'), about: visAud(PS, 'about') };
+    var contacts = [];
+    myContactDigits().forEach(function (cd) { contacts.push(phoneHash(d, cd)); });
+    return {
+      digits: d, name: P.name || 'Пользователь', username: un, verified: !!P.verified, dev: !!P.dev,
+      vis: vis, contacts: contacts, profileVis: (PS.profileVisible || 'all'),
+      about: vis.about === 'nobody' ? '' : (P.about || ''),
+      avatar: vis.avatar === 'nobody' ? null : netDirAvatar(),
+      ts: Date.now()
+    };
+  }
+  function ensureUsersSub() {
+    if (NET.usersSub || !NET.connected || !NET.client) return;
+    NET.usersSub = true;
+    try { NET.client.subscribe(NET_NS + 'users/#', { qos: 0 }); } catch (e) { NET.usersSub = false; }
   }
   function schedulePublishDir() { if (dirPubTimer) clearTimeout(dirPubTimer); dirPubTimer = setTimeout(function () { dirPubTimer = null; publishDir(); }, 700); }
   function subscribeDir(digits) {
@@ -698,6 +738,20 @@
         if (dgChat) { applyRecToChat(dgChat, p); if (isActive(dgChat.id)) { renderHeader(); renderMessages(false); } renderList(); }
       } else delete NET.dir[dg];
       if (NET.dirQuery && dg.indexOf(NET.dirQuery) === 0) renderList();
+      return;
+    }
+    if (kind === 'users') {
+      var uname = sanitizeUsername(parts[3] || '');
+      if (!uname) return;
+      var changedU = false;
+      if (p && p.username && p.digits && String(p.username).toLowerCase() === uname) {
+        if (!NET.users[uname] || JSON.stringify(NET.users[uname]) !== JSON.stringify(p)) { NET.users[uname] = p; changedU = true; }
+        NET.dir[p.digits] = p;
+      } else if (NET.users[uname]) { delete NET.users[uname]; changedU = true; }
+      if (changedU) {
+        var scQ = sanitizeUsername(($('#searchInput').value) || '');
+        if (scQ && uname.indexOf(scQ) === 0) renderList();
+      }
       return;
     }
     if (kind === 'in') {
@@ -1024,6 +1078,34 @@
             '<span class="ci-col"><span class="ci-time"></span><span class="ci-flags"><span class="pub-type">' + typeShort[p.type] + '</span></span></span></button>';
         }).join('');
       }
+      // Онлайн-поиск по @username: записи из индекса users/<username> в онлайн-сети
+      var selfU = myDigits();
+      var onlineUsers = [];
+      Object.keys(NET.users).forEach(function (uk) {
+        var r = NET.users[uk];
+        if (!r || !r.digits || !r.username) return;
+        if (existingUsernames[uk]) return;
+        if (r.digits === selfU || isBlocked(r.digits)) return;
+        if (!recProfileVisible(r, selfU)) return;
+        if (uk.indexOf(qUser) !== 0 && String(r.name || '').toLowerCase().indexOf(nameQ) === -1) return;
+        onlineUsers.push(r);
+      });
+      onlineUsers.sort(function (a, b) { return (b.dev ? 1 : 0) - (a.dev ? 1 : 0) || String(a.name || '').localeCompare(String(b.name || ''), 'ru'); });
+      var usersHtml = '<div class="pub-sec-title">Поиск по @username</div>';
+      if (onlineUsers.length) {
+        usersHtml += onlineUsers.slice(0, 8).map(function (r, i) {
+          var visA = recVisible(r, 'avatar', selfU), visAb = recVisible(r, 'about', selfU);
+          var ava = visA ? ((r.avatar && r.avatar.letter) ? r.avatar : makePeerAvatar(r.name || ('@' + r.username))) : anonAvatar();
+          return '<button class="chat-item pub-item" data-phone="' + esc(r.digits) + '" style="--i:' + i + '">' +
+            avatarHtml({ avatar: ava, type: 'user', online: isPresOnline(r.digits, true) }, 'ci-avatar') +
+            '<span class="ci-main"><span class="ci-top"><span class="ci-name">' + esc(r.name || ('@' + r.username)) + nameBadgesHtml(r) + '</span></span>' +
+            '<span class="ci-bottom"><span class="ci-preview">@' + esc(r.username) + ((visAb && r.about) ? ' · ' + esc(r.about) : '') + ' · ' + esc(presLabel(r.digits)) + '</span></span></span>' +
+            '<span class="ci-col"><span class="ci-time"></span><span class="ci-flags"><span class="pub-type">' + (isPresOnline(r.digits, true) ? 'в сети' : 'пользователь') + '</span></span></span></button>';
+        }).join('');
+      } else {
+        usersHtml += '<div class="phone-wait">' + (NET.connected ? 'Ищем пользователя с @' + esc(qUser) + '… Если он зарегистрирован в Telegram You и открыл свой @username для всех — он появится здесь.' : 'Нужен интернет, чтобы искать людей по @username.') + '</div>';
+      }
+      pubHtml = usersHtml + pubHtml;
     }
     if (phoneQuery) {
       var selfD = myDigits();
@@ -2268,7 +2350,7 @@
     if (page === 'about') {
       return '<div class="set-card"><h4>О программе</h4>' +
         '<div class="info-row"><span>Приложение</span><span>Telegram You</span></div>' +
-        '<div class="info-row"><span>Версия</span><span>2.1</span></div>' +
+        '<div class="info-row"><span>Версия</span><span>2.2</span></div>' +
         '<div class="info-row"><span>Режим</span><span id="aboutNetMode">' + onlineModeLabel() + '</span></div>' +
         '<div class="info-row"><span>Погода</span><span>Open-Meteo</span></div>' +
         '<p class="set-note" style="margin-top:8px">Онлайн-мессенджер в стиле Material 3 Expressive. Работает только через интернет: сообщения, поиск людей по номеру телефона и прогноз погоды идут в реальном времени.</p></div>';
@@ -2471,6 +2553,7 @@
         var un = sanitizeUsername(e.target.value) || 'user';
         state.profile.username = un;
         e.target.value = '@' + un;
+        schedulePublishDir();
         save();
       } else if (e.target.id === 'setName') {
         state.profile.name = e.target.value.trim() || 'Гость';
@@ -3170,7 +3253,7 @@
         if (!window.confirm('Восстановить данные из копии? Текущие чаты и настройки будут заменены.')) return;
         unpublishDir();
         state = d.state;
-        NET.ownDigits = ''; NET.dirSub = null; NET.presSub = false;
+        NET.ownDigits = ''; NET.dirSub = null; NET.presSub = false; NET.usersSub = false;
         if (d.global && Array.isArray(d.global.contacts)) { GLOBAL.contacts = d.global.contacts; GLOBAL.blocked = Array.isArray(d.global.blocked) ? d.global.blocked : []; saveGlobal(); }
         state.profile.settings = Object.assign(defaultSettings(), state.profile.settings || {});
         if (state.profile.pin === undefined) state.profile.pin = '';

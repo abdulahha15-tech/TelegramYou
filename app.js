@@ -2232,14 +2232,6 @@
       '<div class="set-card prof-card"><h4>О себе</h4>' +
         '<div class="prof-about">' + (p.about ? esc(p.about) : (p.aboutHidden ? 'Пользователь скрыл описание.' : 'Пользователь пока ничего не рассказал о себе.')) + '</div>' +
       '</div>' +
-      '<div class="set-card prof-card"><h4>Информация</h4>' +
-        (p.type === 'user' && pDigits ? '<div class="info-row"><span>В контактах</span><span>' + (inContacts ? 'да' : 'нет') + '</span></div>' : '') +
-        (blockedNow ? '<div class="info-row"><span>Блокировка</span><span>заблокирован</span></div>' : '') +
-        (p.username ? '<div class="info-row"><span>Имя пользователя</span><span>@' + esc(p.username) + '</span></div>' : (p.usernameHidden ? '<div class="info-row"><span>Имя пользователя</span><span>скрыт</span></div>' : '')) +
-        (p.type === 'user' ? '<div class="info-row"><span>Телефон</span><span>' + (p.phoneHidden ? 'скрыт' : (p.phone ? esc(p.phone) : '—')) + '</span></div>' : '') +
-        (p.status ? '<div class="info-row"><span>Статус</span><span>' + esc(p.status) + '</span></div>' : '') +
-        '<div class="info-row"><span>Данные</span><span>только на этом ПК</span></div>' +
-      '</div>' +
       (common.length ? '<div class="set-card prof-card"><h4>Общие группы</h4><div class="prof-groups">' + common.map(function (g) {
         return '<button type="button" class="prof-group" data-open-chat="' + esc(g.id) + '">' + avatarHtml(g, '') + '<span><b>' + esc(g.name) + '</b><span>' + esc(g.status || 'Группа') + '</span></span></button>';
       }).join('') + '</div></div>' : '') +

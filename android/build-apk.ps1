@@ -52,7 +52,7 @@ $aapt2 = Join-Path $bt 'aapt2.exe'
 & $aapt2 compile --dir (Join-Path $and 'res') -o (Join-Path $work 'res.zip')
 if ($LASTEXITCODE -ne 0) { throw "aapt2 compile failed: $LASTEXITCODE" }
 $unsigned = Join-Path $work 'unsigned.apk'
-& $aapt2 link -o $unsigned -I $androidJar --manifest (Join-Path $and 'AndroidManifest.xml') -A (Join-Path $and 'assets') (Join-Path $work 'res.zip') --java (Join-Path $work 'gen')
+& $aapt2 link -o $unsigned -I $androidJar --manifest (Join-Path $and 'AndroidManifest.xml') (Join-Path $work 'res.zip') --java (Join-Path $work 'gen')
 if ($LASTEXITCODE -ne 0) { throw "aapt2 link failed: $LASTEXITCODE" }
 
 Write-Host '[4/7] Компиляция Java...'
@@ -77,9 +77,20 @@ $ErrorActionPreference = $prevEap
 Write-Host $d8out
 if (-not (Test-Path (Join-Path $dexDir 'classes.dex'))) { throw 'd8 did not produce classes.dex' }
 
-Write-Host '[6/7] Упаковка classes.dex, zipalign...'
+Write-Host '[6/7] Упаковка assets, classes.dex, zipalign...'
 $zip = [System.IO.Compression.ZipFile]::Open($unsigned, 'Update')
 try {
+  # assets добавляем вручную с прямыми слешами: aapt2 -A на Windows пишет пути с обратными слешами,
+  # из-за чего WebView не находит file:///android_asset/www/index.html («Не удалось открыть страницу»).
+  $assetsRoot = Join-Path $and 'assets'
+  $baseLen = $assetsRoot.Length + 1
+  Get-ChildItem $assetsRoot -Recurse -File | ForEach-Object {
+    $rel = $_.FullName.Substring($baseLen).Replace('\', '/')
+    $name = 'assets/' + $rel
+    $old = $zip.GetEntry($name)
+    if ($old) { $old.Delete() }
+    [System.IO.Compression.ZipFileExtensions]::CreateEntryFromFile($zip, $_.FullName, $name, [System.IO.Compression.CompressionLevel]::Optimal) | Out-Null
+  }
   $entry = $zip.GetEntry('classes.dex')
   if ($entry) { $entry.Delete() }
   [System.IO.Compression.ZipFileExtensions]::CreateEntryFromFile($zip, (Join-Path $dexDir 'classes.dex'), 'classes.dex', [System.IO.Compression.CompressionLevel]::Optimal) | Out-Null

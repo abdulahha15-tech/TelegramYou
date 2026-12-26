@@ -1388,6 +1388,8 @@
     var st = $('#headStatus');
     st.textContent = chat.typing ? 'печатает…' : (chat.type === 'user' && chat.online ? 'в сети' : chat.status || '');
     st.className = 'chat-status' + ((chat.type === 'user' && chat.online) ? ' online' : '');
+    var bcall = $('#btnCall');
+    if (bcall) bcall.style.display = (chat.type === 'user' && chat.phone) ? '' : 'none';
     $('#btnPinned').classList.toggle('on', !!chat.pinned);
     $('#btnMute').classList.toggle('on', !!chat.muted);
     $('#composer').hidden = false;
@@ -1427,7 +1429,7 @@
     html += '<div class="info-sec"><h4>Действия</h4><div class="info-actions">' +
       '<button class="btn sm block ghost" data-info-act="mute">' + (chat.muted ? 'Включить уведомления' : 'Отключить уведомления') + '</button>' +
       '<button class="btn sm block ghost" data-info-act="pin">' + (chat.pinned ? 'Открепить чат' : 'Закрепить чат') + '</button>' +
-      (chat.type === 'user' || chat.type === 'group' ? '<button class="btn sm block green" data-info-act="call">Аудиозвонок</button>' : '') +
+      ((chat.type === 'user' && chat.phone) ? '<button class="btn sm block green" data-info-act="call">Аудиозвонок</button>' : '') +
       '<button class="btn sm block ghost" data-info-act="archive">' + (chat.archived ? 'Вернуть из архива' : 'Архивировать чат') + '</button>' +
       '<button class="btn sm block ghost" data-info-act="export">Экспорт переписки</button>' +
       '<button class="btn sm block danger" data-info-act="clear">Очистить историю</button>' +
@@ -2198,26 +2200,26 @@
     if (extra) Object.keys(extra).forEach(function (k) { obj[k] = extra[k]; });
     var id = 'c' + Date.now().toString(36) + Math.random().toString(36).slice(2, 7);
     obj.id = id;
-    try { NET.client.publish(NET_NS + 'in/' + callState.to + '/' + id, JSON.stringify(obj), { retain: true, qos: 0 }); } catch (e) {}
+    try { NET.client.publish(NET_NS + 'in/' + callState.to + '/' + id, JSON.stringify(obj), { retain: false, qos: 0 }); } catch (e) {}
   }
   function startCall(chatId) {
     var chat = getChat(chatId);
-    if (!chat || chat.type === 'bot' || chat.type === 'saved' || chat.type === 'channel') { toast('Для этого чата звонки недоступны'); return; }
+    if (!chat) { toast('Чат не найден'); return; }
     if (callState.active) { toast('Вы уже в звонке'); return; }
-    var peerDigits = chat.type === 'user' && chat.phone ? normalizePhone(chat.phone) : '';
+    var peerDigits = (chat.type === 'user' && chat.phone) ? normalizePhone(chat.phone) : '';
+    if (!peerDigits) { toast('Звонки доступны только в личном онлайн-чате с пользователем'); return; }
+    if (!NET.connected || !NET.client) { toast('Нужен интернет, чтобы позвонить'); return; }
+    if (isBlocked(peerDigits)) { toast('Пользователь заблокирован — звонок невозможен'); return; }
     callState = Object.assign({}, callState, { active: true, dir: 'out', chatId: chatId, started: 0, connected: false, peer: peerDigits, to: peerDigits, callId: 'call_' + Date.now().toString(36) + Math.random().toString(36).slice(2, 6), pendingCandidates: [], mute: false, speaker: false, local: null, audio: null });
     if (callState.pc) { try { callState.pc.close(); } catch (e) {} callState.pc = null; }
-    callUi(chat, chat.name, peerDigits ? 'Соединение…' : 'Соединение…', false, true);
+    callUi(chat, chat.name, 'Вызов…', false, true);
     callState.timer = setInterval(function () {
       if (!callState.active) return;
-      if (!callState.connected) { $('#callStatus').textContent = callState.dir === 'in' ? 'Входящий звонок…' : 'Соединение…'; return; }
+      if (!callState.connected) { $('#callStatus').textContent = callState.dir === 'in' ? 'Входящий звонок…' : 'Вызов…'; return; }
       var sec = Math.floor((Date.now() - callState.started) / 1000);
       $('#callStatus').textContent = fmtDur(sec);
     }, 500);
     drawWave();
-    if (!peerDigits) { callState.connected = true; callState.started = Date.now(); return; }
-    if (!NET.connected) { toast('Нужен интернет, чтобы позвонить'); return; }
-    if (isBlocked(peerDigits)) { toast('Пользователь заблокирован — звонок невозможен'); finishCall('', null); return; }
     stopRingTone();
     startOutgoingTone();
     callSignal('call');
@@ -2274,13 +2276,25 @@
     try { if (state.profile.sound !== false) playNotifySound(); } catch (e) {}
     try { if (typeof Notification !== 'undefined' && Notification.permission === 'granted' && stW.desktopNotify !== false) { var nt = new Notification(chat.name + ' звонит вам', { body: 'Telegram You · входящий звонок — откройте приложение, чтобы ответить', icon: 'assets/icon.png', tag: 'ty-call-' + callState.callId, requireInteraction: false }); nt.onclick = function () { try { window.focus(); } catch (e) {} try { nt.close(); } catch (e) {} }; } } catch (e) {}
     toast(chat.name + ' звонит вам');
+    if (callState.answerTimer) clearTimeout(callState.answerTimer);
+    callState.answerTimer = setTimeout(function () {
+      if (callState.active && callState.dir === 'in' && !callState.connected) {
+        callSignal('decline');
+        stopRingTone();
+        toast('Пропущенный звонок');
+        finishCall('', null);
+        if (chat) { chat.unread = (chat.unread || 0) + 1; renderList(); save(); }
+      }
+    }, 45000);
   }
   function callRingAgain() { startRingTone(); }
   function acceptCall() {
     if (!callState.active || callState.dir !== 'in') return;
     stopRingTone();
+    if (callState.answerTimer) { clearTimeout(callState.answerTimer); callState.answerTimer = null; }
+    callState.connected = true; callState.started = Date.now();
     var chat = getChat(callState.chatId);
-    callUi(chat, chat && chat.name, 'Соединение…', false, false);
+    callUi(chat, chat && chat.name, '00:00', false, false);
     if (typeof RTCPeerConnection !== 'undefined') {
       makePeerConnection(callState.peer);
       attachLocalAudio().then(function () { callSignal('accept'); }).catch(function () { callSignal('accept'); });
@@ -2323,9 +2337,9 @@
   }
   function callPeerEvent(p, fromDigits) {
     var action = p.action || '';
-    if (p.callId && callState.active && p.callId !== callState.callId && (action === 'call' || action === 'sdp' || action === 'decline')) return;
     if (action === 'call') { incomingCall(p); return; }
     if (!callState.active) return;
+    if (p.callId && p.callId !== callState.callId) return;
     if (callState.peer && fromDigits !== callState.peer) return;
     if (action === 'accept') {
       if (callState.dir === 'out' && !callState.connected) {
@@ -2598,7 +2612,7 @@
     if (page === 'about') {
       return '<div class="set-card"><h4>О программе</h4>' +
         '<div class="info-row"><span>Приложение</span><span>Telegram You</span></div>' +
-        '<div class="info-row"><span>Версия</span><span>2.3</span></div>' +
+        '<div class="info-row"><span>Версия</span><span>2.4</span></div>' +
         '<div class="info-row"><span>Режим</span><span id="aboutNetMode">' + onlineModeLabel() + '</span></div>' +
         '<div class="info-row"><span>Погода</span><span>Open-Meteo</span></div>' +
         '<p class="set-note" style="margin-top:8px">Онлайн-мессенджер в стиле Material 3 Expressive. Работает только через интернет: сообщения, поиск людей по номеру телефона и прогноз погоды идут в реальном времени.</p></div>';

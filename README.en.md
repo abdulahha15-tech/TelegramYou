@@ -24,6 +24,11 @@
 - **Settings**: themes (dark, light, Ocean, Sunset), accent colours, notifications, privacy, security, data.
 - **Saved messages** — personal notes.
 
+### What's new in 2.4
+
+- **A call connects only after Accept.** Previously the call and timer started right after pressing Call — it looked as if the other person had already answered. Now the caller sees **"Calling…"** and hears a ringback tone until the other side presses Accept; only then does the talk timer start. If declined — "The other person declined the call"; no answer in 45 s — "No answer".
+- **Calls only in personal online chats.** In groups, channels and local chats the call button is hidden; trying to call shows a hint.
+
 ### What's new in 2.3
 
 - **Real audio calls.** Press the phone icon in the chat header or "Аудиозвонок" in a profile — the other person gets a call over the online network (MQTT): an **Incoming call** window with the caller's name and avatar, a **ringtone melody**, a **Windows notification** ("… is calling you") and vibration on mobile. Accept / decline buttons. Once accepted, voice flows peer-to-peer via **WebRTC** (microphone on both sides), with a mute button and a call timer; End closes the call for both. No answer in 45 s — "No answer".

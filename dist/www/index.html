@@ -114,6 +114,13 @@
         </div>
 
         <footer class="composer" id="composer">
+          <div class="attach-bar" id="attachBar" hidden>
+            <div class="attach-thumb" id="attachThumb"></div>
+            <div class="attach-info"><b id="attachName"></b><span id="attachSub"></span></div>
+            <button type="button" class="icon-btn" id="attachCancel" aria-label="Убрать вложение">
+              <svg viewBox="0 0 24 24"><path d="M6 6l12 12M18 6 6 18"/></svg>
+            </button>
+          </div>
           <div class="reply-bar" id="replyBar" hidden>
             <div class="reply-bar-text"><b id="replyAuthor"></b><span id="replyPreview"></span></div>
             <button type="button" class="icon-btn" id="replyCancel" aria-label="Отменить ответ">
@@ -143,6 +150,20 @@
             </button>
           </div>
           <div class="emoji-panel panel" id="emojiPanel" hidden role="dialog" aria-label="Выбор эмодзи"></div>
+          <div class="attach-menu panel" id="attachMenu" hidden role="menu" aria-label="Что прикрепить">
+            <button type="button" class="attach-item" data-attach="photo" role="menuitem">
+              <span class="attach-ico"><svg viewBox="0 0 24 24"><rect x="3.5" y="5" width="17" height="14" rx="3.5"/><circle cx="9" cy="10" r="1.7"/><path d="m4.5 17 5-4.5 4 3.5 2.5-2 3.5 3.2"/></svg></span>
+              <span class="attach-txt"><b>Фото</b><span>Картинка из галереи с подписью</span></span>
+            </button>
+            <button type="button" class="attach-item" data-attach="file" role="menuitem">
+              <span class="attach-ico"><svg viewBox="0 0 24 24"><path d="M20 11.5 12 19.5a5 5 0 0 1-7-7l8.5-8.5a3.3 3.3 0 0 1 4.7 4.7L9.7 17.2a1.6 1.6 0 0 1-2.3-2.3L15 7.4"/></svg></span>
+              <span class="attach-txt"><b>Файл</b><span>Документ до 8 МБ</span></span>
+            </button>
+            <button type="button" class="attach-item" data-attach="poll" role="menuitem">
+              <span class="attach-ico"><svg viewBox="0 0 24 24"><path d="M5 20V10M12 20V4M19 20v-7"/></svg></span>
+              <span class="attach-txt"><b>Опрос</b><span>Вопрос и варианты ответа</span></span>
+            </button>
+          </div>
         </footer>
       </section>
 

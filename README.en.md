@@ -24,6 +24,13 @@
 - **Settings**: themes (dark, light, Ocean, Sunset), accent colours, notifications, privacy, security, data.
 - **Saved messages** — personal notes.
 
+### What's new in 2.1
+
+- **Attachment menu.** The paperclip button now opens a menu: **Photo**, **File** and **Poll** — the file picker opens only after you choose an item (photo picker is filtered to images).
+- **Caption before sending.** A selected photo or file is first shown in a preview bar above the input; the text you type becomes its caption. Send with the button or Enter, remove the attachment with the × button.
+- **Poll creation from the menu.** Instead of typing `/poll` by hand, open **Poll**, enter the question and the options (one per line) and send.
+- **Auto-update.** On launch the app checks GitHub for the latest release in the background and downloads the new version automatically; it is installed on the next launch.
+
 ### What's new in 2.0
 
 - **Online extras.** The other party sees "typing…", "online" / "last seen recently", and profile changes (name, avatar, description) update live. Your own messages can be **edited** and **deleted for everyone** — the change reaches the other person in real time.

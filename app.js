@@ -1204,6 +1204,7 @@
     } else if (m.type === 'file') {
       var ext = (m.file || '').split('.').pop().toUpperCase().slice(0, 4) || 'FILE';
       html += '<div class="b-file"><div class="b-file-ico">' + esc(ext) + '</div><div><div class="b-file-name">' + esc(m.file) + '</div><div class="b-file-size">' + fmtSize(m.size || 0) + ' · нажмите, чтобы скачать</div></div></div>';
+      if (m.caption) html += '<div class="b-text">' + fmtText(m.caption) + '</div>';
     } else if (m.type === 'poll' && m.poll) {
       var poll = m.poll, totalVotes = 0;
       poll.options.forEach(function (o) { totalVotes += (o.votes || []).length; });
@@ -1368,7 +1369,7 @@
     state.session.selectedId = id;
     state.session.nav = (id === 'saved') ? 'saved' : 'chats';
     var chat = getChat(id);
-    if (prevId !== id) { stopVoice(); if (recState && recState.recorder) finishVoiceRecording(true); }
+    if (prevId !== id) { stopVoice(); if (recState && recState.recorder) finishVoiceRecording(true); clearPendingAttach(); }
     chat.unread = 0;
     if (chat.type === 'user' && chat.phone) {
       chat.messages.forEach(function (mm) { if (mm.online && mm.from === chat.id && !mm.read) { mm.read = true; sendAck(chat, mm); } });
@@ -1428,6 +1429,7 @@
     var chat = activeChat();
     if (!chat) return;
     var text = (rawText != null ? rawText : $('#msgInput').value).replace(/\s+$/, '');
+    if (pendingAttach && !ui.editingMsgId) { sendPendingAttach(chat, text); return; }
     if (!text) return;
     var pollMatch = /^\/(?:poll|опрос)\s+(.+)$/i.exec(text);
     if (pollMatch && chat.type !== 'service') { createPollMessage(chat, pollMatch[1]); return; }
@@ -1774,24 +1776,72 @@
   }
 
   /* ---------- Вложения ---------- */
-  function handleFile(file) {
+  var pendingAttach = null; // { kind: 'photo' | 'file', name, size, dataUrl }
+  function clearPendingAttach() {
+    pendingAttach = null;
+    var bar = $('#attachBar'); if (bar) bar.hidden = true;
+    var th = $('#attachThumb'); if (th) th.innerHTML = '';
+    var inp = $('#msgInput'); if (inp) inp.setAttribute('placeholder', 'Сообщение…');
+  }
+  function setPendingAttach(file) {
     var chat = activeChat();
     if (!chat || !file) return;
     if (file.size > 8 * 1024 * 1024) { toast('Файл слишком большой: максимум 8 МБ'); return; }
     var isImage = /^image\/(png|jpe?g|gif|webp|svg\+xml)$/.test(file.type);
+    var show = function (dataUrl) {
+      pendingAttach = { kind: isImage ? 'photo' : 'file', name: file.name || 'photo', size: file.size || 0, dataUrl: dataUrl || '' };
+      var bar = $('#attachBar'), th = $('#attachThumb'), nm = $('#attachName'), sb = $('#attachSub');
+      if (th) th.innerHTML = isImage ? '<img src="' + dataUrl + '" alt="">' : '<span>' + esc((String(file.name || 'FILE').split('.').pop() || 'FILE').toUpperCase().slice(0, 4)) + '</span>';
+      if (nm) nm.textContent = file.name || (isImage ? 'Фото' : 'Файл');
+      if (sb) sb.textContent = (isImage ? 'Фото' : 'Файл') + ' · ' + fmtSize(file.size || 0) + ' — добавьте подпись и нажмите «Отправить»';
+      if (bar) bar.hidden = false;
+      var inp = $('#msgInput');
+      if (inp) { inp.setAttribute('placeholder', isImage ? 'Подпись к фото…' : 'Подпись к файлу…'); inp.focus(); }
+    };
     if (isImage) {
       var r = new FileReader();
-      r.onload = function () {
-        pushMessage(chat.id, { from: 'me', type: 'photo', file: r.result, caption: '' });
-        setPreview(chat.id, 'Вы: Фото');
-        renderList(); renderMessages(); renderHeader(); save();
-      };
+      r.onload = function () { show(r.result); };
       r.readAsDataURL(file);
+    } else show('');
+  }
+  function sendPendingAttach(chat, caption) {
+    var a = pendingAttach;
+    if (!chat || !a) return;
+    var cap = String(caption || '').trim();
+    var m;
+    if (a.kind === 'photo') {
+      m = pushMessage(chat.id, { from: 'me', type: 'photo', file: a.dataUrl, caption: cap });
+      setPreview(chat.id, 'Вы: Фото' + (cap ? '. ' + cap : ''));
     } else {
-      pushMessage(chat.id, { from: 'me', type: 'file', file: file.name, size: file.size });
-      setPreview(chat.id, 'Вы: Файл · ' + file.name);
-      renderList(); renderMessages(); renderHeader(); save();
+      m = pushMessage(chat.id, { from: 'me', type: 'file', file: a.name, size: a.size, caption: cap });
+      setPreview(chat.id, 'Вы: Файл · ' + a.name + (cap ? '. ' + cap : ''));
     }
+    clearPendingAttach();
+    $('#msgInput').value = '';
+    autosize();
+    hideQuickPopup();
+    renderList(); renderMessages(); renderHeader(); save();
+    if (chat.type === 'user' && chat.phone) sendTyping(chat, false);
+  }
+  function openPollModal() {
+    if (!activeChat()) return;
+    openModal(
+      '<h3>Новый опрос</h3>' +
+      '<p class="sub">Вопрос и варианты ответа — участники смогут проголосовать прямо в чате.</p>' +
+      '<div class="field"><label for="pollQ">Вопрос</label><input class="input" id="pollQ" placeholder="Например: Куда пойдём в выходные?" maxlength="140" autocomplete="off"></div>' +
+      '<div class="field"><label for="pollOpts">Варианты ответа — по одному в строке</label><textarea class="input" id="pollOpts" rows="4" maxlength="600">Да\nНет</textarea></div>' +
+      '<div class="modal-actions"><button type="button" class="btn ghost" data-modal-close>Отмена</button><button type="button" class="btn" id="pollGo">Отправить опрос</button></div>', 'wide');
+    $('#pollGo').addEventListener('click', submitPollModal);
+    setTimeout(function () { try { $('#pollQ').focus(); } catch (e) {} }, 60);
+  }
+  function submitPollModal() {
+    var chat = activeChat(); if (!chat) return;
+    var q = ($('#pollQ').value || '').trim();
+    var opts = ($('#pollOpts').value || '').split('\n').map(function (x) { return x.trim(); }).filter(Boolean).slice(0, 10);
+    if (!q) { toast('Введите вопрос опроса'); return; }
+    if (opts.length < 2) { toast('Добавьте хотя бы два варианта ответа'); return; }
+    closeModal();
+    createPollMessage(chat, q + ' | ' + opts.join(' | '));
   }
 
   function downloadFile(m) {
@@ -2218,7 +2268,7 @@
     if (page === 'about') {
       return '<div class="set-card"><h4>О программе</h4>' +
         '<div class="info-row"><span>Приложение</span><span>Telegram You</span></div>' +
-        '<div class="info-row"><span>Версия</span><span>2.0</span></div>' +
+        '<div class="info-row"><span>Версия</span><span>2.1</span></div>' +
         '<div class="info-row"><span>Режим</span><span id="aboutNetMode">' + onlineModeLabel() + '</span></div>' +
         '<div class="info-row"><span>Погода</span><span>Open-Meteo</span></div>' +
         '<p class="set-note" style="margin-top:8px">Онлайн-мессенджер в стиле Material 3 Expressive. Работает только через интернет: сообщения, поиск людей по номеру телефона и прогноз погоды идут в реальном времени.</p></div>';
@@ -3462,11 +3512,33 @@
       if (!e.target.closest('#emojiPanel') && !e.target.closest('#btnEmoji')) { p.hidden = true; $('#btnEmoji').classList.remove('on'); }
     });
 
-    $('#btnAttach').addEventListener('click', function () { $('#fileInput').click(); });
+    $('#btnAttach').addEventListener('click', function (e) {
+      e.stopPropagation();
+      var menu = $('#attachMenu'); if (!menu) return;
+      var willOpen = menu.hidden;
+      menu.hidden = !willOpen;
+      $('#btnAttach').classList.toggle('on', willOpen);
+      if (willOpen) { var ep = $('#emojiPanel'); if (ep) { ep.hidden = true; $('#btnEmoji').classList.remove('on'); } }
+    });
+    $('#attachMenu').addEventListener('click', function (e) {
+      var b = e.target.closest('[data-attach]'); if (!b) return;
+      var kind = b.getAttribute('data-attach');
+      $('#attachMenu').hidden = true; $('#btnAttach').classList.remove('on');
+      if (!activeChat()) return;
+      if (kind === 'poll') { openPollModal(); return; }
+      var fi = $('#fileInput'); if (!fi) return;
+      if (kind === 'photo') fi.setAttribute('accept', 'image/*'); else fi.removeAttribute('accept');
+      fi.click();
+    });
+    $('#attachCancel').addEventListener('click', function () { clearPendingAttach(); });
     $('#fileInput').addEventListener('change', function () {
       var f = this.files && this.files[0];
-      if (f) handleFile(f);
+      if (f) setPendingAttach(f);
       this.value = '';
+    });
+    document.addEventListener('click', function (e) {
+      var m = $('#attachMenu'); if (!m || m.hidden) return;
+      if (!e.target.closest('#attachMenu') && !e.target.closest('#btnAttach')) { m.hidden = true; $('#btnAttach').classList.remove('on'); }
     });
 
     msgEl.addEventListener('click', function (e) {

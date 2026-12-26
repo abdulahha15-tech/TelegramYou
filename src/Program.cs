@@ -3,9 +3,11 @@ using System.Collections.Generic;
 using System.Diagnostics;
 using System.IO;
 using System.IO.Compression;
+using System.Net;
 using System.Reflection;
 using System.Runtime.InteropServices;
 using System.Text;
+using System.Text.RegularExpressions;
 using System.Threading;
 using System.Windows.Forms;
 
@@ -17,6 +19,139 @@ namespace TelegramYouLauncher
         private static extern IntPtr FindWindow(string cls, string title);
         [DllImport("user32.dll")]
         private static extern bool SetForegroundWindow(IntPtr h);
+
+        private const string AppVersion = "2.1";
+        private const string UpdateRepo = "abdulahha15-tech/TelegramYou";
+        private static string UpdateDir { get { return Path.Combine(LocalAppData, "TelegramYou", "update"); } }
+
+        private static void InitTls()
+        {
+            try { ServicePointManager.SecurityProtocol = (SecurityProtocolType)3072; } catch { }
+        }
+
+        private static string NormalizeVersion(string v)
+        {
+            if (v == null) return "";
+            v = v.Trim();
+            if (v.StartsWith("v", StringComparison.OrdinalIgnoreCase)) v = v.Substring(1);
+            return v;
+        }
+
+        private static int CompareVersions(string a, string b)
+        {
+            string[] pa = NormalizeVersion(a).Split('.');
+            string[] pb = NormalizeVersion(b).Split('.');
+            int n = Math.Max(pa.Length, pb.Length);
+            for (int i = 0; i < n; i++)
+            {
+                int x = 0, y = 0;
+                if (i < pa.Length) int.TryParse(pa[i], out x);
+                if (i < pb.Length) int.TryParse(pb[i], out y);
+                if (x != y) return x < y ? -1 : 1;
+            }
+            return 0;
+        }
+
+        // Если прошлый запуск скачал обновление — заменяем exe и запускаем новую версию.
+        private static bool TryApplyUpdate(string exePath, string[] args)
+        {
+            try
+            {
+                string updExe = Path.Combine(UpdateDir, "TelegramYou.exe");
+                string verFile = Path.Combine(UpdateDir, "version.txt");
+                if (!File.Exists(updExe) || !File.Exists(verFile)) return false;
+                string ver = File.ReadAllText(verFile, Encoding.UTF8);
+                if (CompareVersions(ver, AppVersion) <= 0) return false;
+
+                string old = exePath + ".old";
+                try { if (File.Exists(old)) File.Delete(old); } catch { }
+                bool replaced = false;
+                try
+                {
+                    File.Move(exePath, old);
+                    try
+                    {
+                        File.Copy(updExe, exePath, true);
+                        replaced = true;
+                    }
+                    catch
+                    {
+                        try { File.Move(old, exePath); } catch { }
+                        throw;
+                    }
+                }
+                catch { replaced = false; }
+
+                string target = exePath;
+                if (replaced)
+                {
+                    try { File.Delete(updExe); } catch { }
+                    try { File.Delete(verFile); } catch { }
+                }
+                else
+                {
+                    target = updExe;
+                }
+
+                var sb = new StringBuilder();
+                for (int i = 0; i < args.Length; i++) { if (i > 0) sb.Append(' '); sb.Append('"').Append(args[i]).Append('"'); }
+                var psiNew = new ProcessStartInfo(target, sb.ToString())
+                {
+                    UseShellExecute = false,
+                    WorkingDirectory = Path.GetDirectoryName(exePath)
+                };
+                Process.Start(psiNew);
+                return true;
+            }
+            catch { return false; }
+        }
+
+        // В фоне проверяем свежий релиз на GitHub и автоматически скачиваем новую версию.
+        private static void StartUpdateCheck()
+        {
+            var t = new Thread(UpdateCheckWorker);
+            t.IsBackground = true;
+            t.Start();
+        }
+
+        private static void UpdateCheckWorker()
+        {
+            try
+            {
+                InitTls();
+                string ua = "TelegramYou/" + AppVersion;
+                string api = "https://api.github.com/repos/" + UpdateRepo + "/releases/latest";
+                var req = (HttpWebRequest)WebRequest.Create(api);
+                req.UserAgent = ua;
+                req.Accept = "application/vnd.github+json";
+                req.Timeout = 15000;
+                req.ReadWriteTimeout = 15000;
+                string json;
+                using (var resp = (HttpWebResponse)req.GetResponse())
+                using (var sr = new StreamReader(resp.GetResponseStream(), Encoding.UTF8))
+                    json = sr.ReadToEnd();
+                var m = Regex.Match(json, "\"tag_name\"\\s*:\\s*\"v?([0-9][0-9.]*)\"");
+                if (!m.Success) return;
+                string latest = m.Groups[1].Value;
+                if (CompareVersions(latest, AppVersion) <= 0) return;
+
+                Directory.CreateDirectory(UpdateDir);
+                string dl = "https://github.com/" + UpdateRepo + "/releases/latest/download/TelegramYou.exe";
+                string tmp = Path.Combine(UpdateDir, "TelegramYou.exe.tmp");
+                string dst = Path.Combine(UpdateDir, "TelegramYou.exe");
+                using (var wc = new WebClient())
+                {
+                    wc.Headers.Add("User-Agent", ua);
+                    wc.DownloadFile(dl, tmp);
+                }
+                var fi = new FileInfo(tmp);
+                if (!fi.Exists || fi.Length < 100000) { try { fi.Delete(); } catch { } return; }
+                if (File.Exists(dst)) File.Delete(dst);
+                File.Move(tmp, dst);
+                File.WriteAllText(Path.Combine(UpdateDir, "version.txt"), latest, Encoding.UTF8);
+            }
+            catch { }
+        }
 
         private class Engine
         {
@@ -36,6 +171,8 @@ namespace TelegramYouLauncher
             try
             {
                 string exePath = Assembly.GetExecutingAssembly().Location;
+                // Если прошлый запуск уже скачал новую версию — запускаем её.
+                if (TryApplyUpdate(exePath, args)) return 0;
                 string baseDir = Path.GetDirectoryName(exePath);
                 string index = Path.Combine(baseDir, "www", "index.html");
                 string appDir = baseDir;
@@ -161,6 +298,8 @@ namespace TelegramYouLauncher
                         Process.Start(new ProcessStartInfo(url) { UseShellExecute = true });
                         return 0;
                     }
+                    // В фоне проверяем обновления и сразу скачиваем новую версию
+                    StartUpdateCheck();
                     // Ждём, пока пользователь закроет окно приложения
                     child.WaitForExit();
                     try

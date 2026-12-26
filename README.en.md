@@ -7,6 +7,8 @@
 
 **[Download for Windows](https://github.com/abdulahha15-tech/TelegramYou/releases/latest/download/TelegramYou-portable.zip)** · [Project site](https://abdulahha15-tech.github.io/TelegramYou/) · [Русская версия](README.md)
 
+![Telegram You cover](docs/cover.png)
+
 ![TG You UI](docs/shot-main.png)
 
 ## Features

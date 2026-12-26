@@ -24,6 +24,10 @@
 - **Settings**: themes (dark, light, Ocean, Sunset), accent colours, notifications, privacy, security, data.
 - **Saved messages** — personal notes.
 
+### What's new in 2.6
+
+- **The checkmark and developer sign belong only to @bluedibless.** Badges are now tied to the username `@bluedibless`: other users never get them, even if their app sends verified/dev flags (for example an older version). On launch, badges on all other chats and contacts are reset; the badge shows in the chat header, chat list, profile, contacts and search.
+
 ### What's new in 2.5
 
 - **Chats are saved.** Fixed the reset: on every launch the app deleted personal online chats (mistaking them for old local bots) — now your conversation history survives restarts.

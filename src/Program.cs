@@ -20,7 +20,7 @@ namespace TelegramYouLauncher
         [DllImport("user32.dll")]
         private static extern bool SetForegroundWindow(IntPtr h);
 
-        private const string AppVersion = "2.5";
+        private const string AppVersion = "2.6";
         private const string UpdateRepo = "abdulahha15-tech/TelegramYou";
         private static string UpdateDir { get { return Path.Combine(LocalAppData, "TelegramYou", "update"); } }
 

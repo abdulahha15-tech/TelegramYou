@@ -4,6 +4,8 @@
 
   var $ = function (sel, root) { return (root || document).querySelector(sel); };
   var STORAGE_KEY = 'telegramyou.state.v1';
+  /* Галочка и знак разработчика — только у @bluedibless. */
+  var OWNER_USERNAMES = ['bluedibless'];
 
   /* ---------- Утилиты ---------- */
   function esc(s) {
@@ -68,7 +70,7 @@
       var g = JSON.parse(raw);
       if (g && Array.isArray(g.contacts)) GLOBAL.contacts = g.contacts.filter(function (x) { return x && x.digits; });
       if (g && Array.isArray(g.blocked)) GLOBAL.blocked = g.blocked.filter(function (x) { return x && x.digits; });
-      // сбрасываем старые бейджи «разработчик» у контактов
+      // Бейджей у контактов по умолчанию нет: их получит только @bluedibless, когда появится в сети и придёт его запись с verified/dev.
       GLOBAL.contacts.forEach(function (c) { c.verified = false; c.dev = false; });
     } catch (e) {}
   })();
@@ -83,7 +85,7 @@
     var nm = rec.name || ('+' + d);
     var ra = rec.avatar;
     var ava = (ra && (ra.base || ra.letter)) ? { letter: ra.letter || '', color: ra.color || 'berry', photo: '', base: !!ra.base } : makePeerAvatar(nm);
-    var entry = { digits: d, phone: '+' + d, name: nm, username: sanitizeUsername(rec.username || ''), about: rec.about || '', verified: !!rec.verified, dev: !!rec.dev, avatar: ava, addedAt: Date.now() };
+    var entry = { digits: d, phone: '+' + d, name: nm, username: sanitizeUsername(rec.username || ''), about: rec.about || '', verified: !!rec.verified && isOwnerUsername(rec.username || ''), dev: !!rec.dev && !!rec.verified && isOwnerUsername(rec.username || ''), avatar: ava, addedAt: Date.now() };
     var existing = contactFind(d);
     if (existing) { Object.assign(existing, entry); } else { GLOBAL.contacts.push(entry); }
     saveGlobal();
@@ -270,7 +272,7 @@
             Object.keys(parsed.chats).forEach(function (cid) {
               var mc = parsed.chats[cid];
               if (mc && mc.avatar && mc.avatar.color) mc.avatar.color = flatColor(mc.avatar.color);
-              if (mc) { mc.verified = false; mc.dev = false; if (mc.online || mc.status === 'в сети') { mc.online = false; mc.status = 'был(а) недавно'; } mc.typing = false; }
+              if (mc) { if (mc.online || mc.status === 'в сети') { mc.online = false; mc.status = 'был(а) недавно'; } mc.typing = false; }
             });
             parsed.profile = parsed.profile || {};
             if (!parsed.profile.theme || parsed.profile.theme === 'meadow') parsed.profile.theme = 'dark';
@@ -287,6 +289,9 @@
             if (!parsed.profile.createdAt) parsed.profile.createdAt = 0;
             // Галочка и знак разработчика больше не выдаются всем по умолчанию
             parsed.profile.verified = false; parsed.profile.dev = false;
+            /* Бейджи только для владельца @bluedibless: у остальных профилей флаги сбрасываются. */
+            var ownerNow = isOwnerUsername(parsed.profile.username || '');
+            if (ownerNow) { parsed.profile.verified = true; parsed.profile.dev = true; }
             if (parsed.profile.about === undefined) parsed.profile.about = '';
             if (parsed.profile.about === 'Разработчик Telegram You') parsed.profile.about = '';
             if (parsed.profile.pin === undefined) parsed.profile.pin = '';
@@ -326,6 +331,12 @@
               var mc = parsed.chats[cid];
               if (mc && mc.type !== 'saved' && !mc.username) {
                 mc.username = knownUsers[cid] || ((translit(mc.name || '').toLowerCase().replace(/[^a-z0-9_]+/g, '_').replace(/^_+|_+$/g, '').slice(0, 20) || 'user') + Math.floor(10 + Math.random() * 90));
+              }
+              /* Оставляем бейджи только у @bluedibless; у всех остальных сбрасываем. */
+              if (mc && mc.type !== 'saved') {
+                var trustMc = isOwnerUsername(mc.username) && (!!mc.wasVerified || (!!mc.verified && !!mc.dev));
+                mc.verified = trustMc; mc.dev = trustMc && (!!mc.wasDev || !!mc.dev);
+                mc.wasVerified = trustMc; mc.wasDev = mc.dev;
               }
               var knownAbout = {
                 aero: 'Официальный бот Telegram You: время, кубик, идеи, калькулятор.',
@@ -662,6 +673,8 @@
     if (!d) return;
     var P = state.profile, PS = P.settings || (P.settings = defaultSettings());
     var un = sanitizeUsername(P.username || '');
+    P.verified = isOwnerUsername(un);
+    P.dev = isOwnerUsername(un);
     var hiddenAll = (PS.profileVisible || 'all') === 'nobody';
     if (hiddenAll) {
       clearRetained(NET_NS + 'dir/' + d);
@@ -675,9 +688,9 @@
     var contacts = [];
     myContactDigits().forEach(function (cd) { contacts.push(phoneHash(d, cd)); });
     var rec = {
-      digits: d, name: P.name || 'Пользователь', verified: !!P.verified, dev: !!P.dev,
-      vis: vis, contacts: contacts, profileVis: (PS.profileVisible || 'all'),
-      phone: vis.phone === 'nobody' ? '' : (P.phone || ('+' + d)),
+    digits: d, name: P.name || 'Пользователь', verified: isOwnerUsername(un) && !!P.verified, dev: isOwnerUsername(un) && !!P.dev,
+    vis: vis, contacts: contacts, profileVis: (PS.profileVisible || 'all'),
+    phone: vis.phone === 'nobody' ? '' : (P.phone || ('+' + d)),
       username: vis.username === 'nobody' ? '' : un,
       about: vis.about === 'nobody' ? '' : (P.about || ''),
       avatar: vis.avatar === 'nobody' ? null : netDirAvatar(),
@@ -700,7 +713,7 @@
     var contacts = [];
     myContactDigits().forEach(function (cd) { contacts.push(phoneHash(d, cd)); });
     return {
-      digits: d, name: P.name || 'Пользователь', username: un, verified: !!P.verified, dev: !!P.dev,
+      digits: d, name: P.name || 'Пользователь', username: un, verified: isOwnerUsername(un) && !!P.verified, dev: isOwnerUsername(un) && !!P.dev,
       vis: vis, contacts: contacts, profileVis: (PS.profileVisible || 'all'),
       about: vis.about === 'nobody' ? '' : (P.about || ''),
       avatar: vis.avatar === 'nobody' ? null : netDirAvatar(),
@@ -740,8 +753,9 @@
         if (ceC) {
           var viewerC = myDigits();
           if (p.name) ceC.name = p.name;
-          ceC.verified = !!p.verified; ceC.dev = !!p.dev;
           ceC.username = recVisible(p, 'username', viewerC) ? sanitizeUsername(p.username || '') : '';
+          ceC.verified = isOwnerUsername(p.username || ceC.username || '') && !!p.verified && !!p.dev;
+          ceC.dev = ceC.verified;
           ceC.about = recVisible(p, 'about', viewerC) ? (p.about || '') : '';
           ceC.avatar = recVisible(p, 'avatar', viewerC) ? ((p.avatar && p.avatar.letter) ? { letter: p.avatar.letter, color: p.avatar.color || 'sky', photo: '' } : makePeerAvatar(ceC.name)) : anonAvatar();
           saveGlobal();
@@ -914,15 +928,22 @@
     chat.username = hf.username ? '' : sanitizeUsername(rec.username || '');
     chat.about = hf.about ? '' : (rec.about || '');
     chat.avatar = hf.avatar ? anonAvatar() : ((rec.avatar && rec.avatar.letter) ? { letter: rec.avatar.letter, color: rec.avatar.color || 'sky', photo: rec.avatar.photo || '' } : makePeerAvatar(chat.name));
-    if (('verified' in rec) || ('dev' in rec)) { chat.verified = !!rec.verified; chat.dev = !!rec.dev; }
+    if (('verified' in rec) || ('dev' in rec)) {
+      /* Бейджи принимаем только от владельца @bluedibless; у всех остальных флаги снимаются. */
+      var ownerRec = isOwnerUsername(rec.username || '') && !!rec.verified;
+      chat.verified = ownerRec;
+      chat.dev = ownerRec && !!rec.dev;
+      chat.wasVerified = ownerRec;
+      chat.wasDev = ownerRec && !!rec.dev;
+    }
     var cDigits = normalizePhone(chat.phone || '');
     var cEntry = cDigits ? contactFind(cDigits) : null;
     if (cEntry) {
       cEntry.name = chat.name;
       cEntry.username = chat.username || '';
       cEntry.about = chat.about || '';
-      cEntry.verified = !!chat.verified;
-      cEntry.dev = !!chat.dev;
+      cEntry.verified = !!chat.verified && isOwnerUsername(cEntry.username);
+      cEntry.dev = !!chat.dev && cEntry.verified;
       cEntry.avatar = (chat.avatar && (chat.avatar.base || chat.avatar.letter)) ? { letter: chat.avatar.letter || '', color: chat.avatar.color || 'berry', photo: '', base: !!chat.avatar.base } : makePeerAvatar(chat.name);
       saveGlobal();
     }
@@ -1094,7 +1115,7 @@
       html += '<button class="chat-item' + (isActive(c.id) ? ' active' : '') + '" data-chat="' + esc(c.id) + '" style="--i:' + idx + '">' +
         avatarHtml(c, 'ci-avatar') +
         '<span class="ci-main">' +
-          '<span class="ci-top"><span class="ci-name">' + esc(c.name) + '</span>' + (c.type === 'channel' ? '<span class="ci-verified" title="Канал">✓</span>' : '') + '</span>' +
+          '<span class="ci-top"><span class="ci-name">' + esc(c.name) + '</span>' + nameBadgesHtml(c) + (c.type === 'channel' ? '<span class="ci-verified" title="Канал">✓</span>' : '') + '</span>' +
           '<span class="ci-bottom"><span class="ci-preview">' + previewHtml + '</span></span>' +
         '</span>' +
         '<span class="ci-col"><span class="ci-time">' + (m ? fmtListTime(m.time) : '') + '</span>' +
@@ -1408,8 +1429,19 @@
   function devBadgeHtml() {
     return '<span class="dev-badge" title="Разработчик Telegram You" aria-label="Разработчик Telegram You"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8.5 6 3.5 12l5 6M15.5 6l5 6-5 6M13.5 4l-3 16"/></svg></span>';
   }
+  /* Галочка и знак разработчика выдаются только владельцу @bluedibless. */
+  function isOwnerUsername(uname) {
+    var u = sanitizeUsername(uname || '');
+    if (!u) return false;
+    return OWNER_USERNAMES.indexOf(u) !== -1;
+  }
+  function isOwnerRecord(o) {
+    if (!o) return false;
+    return isOwnerUsername(o.username);
+  }
   function nameBadgesHtml(o) {
     o = o || {};
+    if (!isOwnerRecord(o)) return '';
     var h = '';
     if (o.verified) h += verifiedSvg();
     if (o.dev) h += devBadgeHtml();
@@ -2248,9 +2280,9 @@
       stream.getTracks().forEach(function (tr) { callState.pc.addTrack(tr, stream); });
     }).catch(function () { toast('Нет доступа к микрофону — звонок без звука'); });
   }
-  function callSignal(action, extra, retain) {
+    function callSignal(action, extra, retain) {
     if (!NET.connected || !NET.client || !callState.to || !callState.callId) return '';
-    var obj = { action: action, callId: callState.callId, from: '+' + myDigits(), fromDigits: myDigits(), fromName: state.profile.name || 'Пользователь', fromVerified: !!state.profile.verified, fromDev: !!state.profile.dev, fromHideAvatar: !fieldVisible('avatar', callState.to), to: '+' + callState.to, time: Date.now() };
+    var obj = { action: action, callId: callState.callId, from: '+' + myDigits(), fromDigits: myDigits(), fromName: state.profile.name || 'Пользователь', fromUsername: fieldVisible('username', callState.to) ? (state.profile.username || '') : '', fromVerified: isOwnerUsername(state.profile.username), fromDev: isOwnerUsername(state.profile.username), fromHideUsername: !fieldVisible('username', callState.to), fromHideAvatar: !fieldVisible('avatar', callState.to), to: '+' + callState.to, time: Date.now() };
     if (extra) Object.keys(extra).forEach(function (k) { obj[k] = extra[k]; });
     var id = 'c' + Date.now().toString(36) + Math.random().toString(36).slice(2, 7);
     obj.id = id;
@@ -2345,7 +2377,7 @@
     if (!fromD || fromD === myDigits() || isBlocked(fromD)) return;
     var stW = state.profile.settings || {};
     if (stW.writeMe === 'nobody') return;
-    var chat = ensureOnlineChat({ digits: fromD, phone: '+' + fromD, name: p.fromName, verified: !!p.fromVerified, dev: !!p.fromDev, hideAvatar: !!p.fromHideAvatar });
+    var chat = ensureOnlineChat({ digits: fromD, phone: '+' + fromD, name: p.fromName, username: p.fromUsername || '', verified: !!p.fromVerified, dev: !!p.fromDev, hideUsername: !!p.fromHideUsername, hideAvatar: !!p.fromHideAvatar });
     if (!chat) return;
     if (callState.active) { if (callState.dir === 'in' && callState.peer === fromD && callState.callId === p.callId) { callRingAgain(); } return; }
     callState = Object.assign({}, callState, { active: true, dir: 'in', chatId: chat.id, started: 0, connected: false, peer: fromD, to: fromD, callId: p.callId || ('call_' + Date.now().toString(36)), pendingCandidates: [], mute: false, speaker: false, local: null, audio: null });
@@ -2727,7 +2759,7 @@
     if (page === 'about') {
       return '<div class="set-card"><h4>О программе</h4>' +
         '<div class="info-row"><span>Приложение</span><span>Telegram You</span></div>' +
-        '<div class="info-row"><span>Версия</span><span>2.5</span></div>' +
+        '<div class="info-row"><span>Версия</span><span>2.6</span></div>' +
         '<div class="info-row"><span>Режим</span><span id="aboutNetMode">' + onlineModeLabel() + '</span></div>' +
         '<div class="info-row"><span>Погода</span><span>Open-Meteo</span></div>' +
         '<p class="set-note" style="margin-top:8px">Онлайн-мессенджер в стиле Material 3 Expressive. Работает только через интернет: сообщения, поиск людей по номеру телефона и прогноз погоды идут в реальном времени.</p></div>';
@@ -2931,6 +2963,9 @@
       if (e.target.id === 'setUsername') {
         var un = sanitizeUsername(e.target.value) || 'user';
         state.profile.username = un;
+        state.profile.verified = isOwnerUsername(un);
+        state.profile.dev = isOwnerUsername(un);
+        applyProfile(); renderList(); renderHeader(); renderMessages();
         e.target.value = '@' + un;
         schedulePublishDir();
         save();
@@ -3711,7 +3746,7 @@
     $('#msgInput').value = ''; autosize(); hideQuickPopup();
     renderList(); renderMessages(); renderHeader(); save();
     if (chat.type === 'user' && chat.phone) {
-      var evId = publishOnlineEvent(chat, { type: 'poll', poll: { q: q, options: opts }, fromName: state.profile.name || 'Пользователь', fromVerified: !!state.profile.verified, fromDev: !!state.profile.dev, time: m.time || Date.now() });
+      var evId = publishOnlineEvent(chat, { type: 'poll', poll: { q: q, options: opts }, fromName: state.profile.name || 'Пользователь', fromUsername: fieldVisible('username', normalizePhone(chat.phone)) ? (state.profile.username || '') : '', fromHideUsername: !fieldVisible('username', normalizePhone(chat.phone)), fromVerified: isOwnerUsername(state.profile.username), fromDev: isOwnerUsername(state.profile.username), time: m.time || Date.now() });
       if (evId) { m.netId = evId; m.online = true; save(); }
     }
     toast('Опрос создан: ' + q);
@@ -3748,7 +3783,7 @@
   function sendOnlineSticker(chat, m) {
     if (!chat || !chat.phone || !m || !NET.connected || !NET.client) return;
     var SP = state.profile;
-    var evId = publishOnlineEvent(chat, { type: 'sticker', emoji: m.emoji, fromName: SP.name || 'Пользователь', fromVerified: !!SP.verified, fromDev: !!SP.dev, fromHideAvatar: !fieldVisible('avatar', normalizePhone(chat.phone)), time: m.time || Date.now() });
+    var evId = publishOnlineEvent(chat, { type: 'sticker', emoji: m.emoji, fromName: SP.name || 'Пользователь', fromUsername: fieldVisible('username', normalizePhone(chat.phone)) ? (SP.username || '') : '', fromHideUsername: !fieldVisible('username', normalizePhone(chat.phone)), fromVerified: isOwnerUsername(SP.username), fromDev: isOwnerUsername(SP.username), fromHideAvatar: !fieldVisible('avatar', normalizePhone(chat.phone)), time: m.time || Date.now() });
     if (evId) { m.netId = evId; m.online = true; save(); }
   }
   var LOCK = { locked: false, last: Date.now() };
@@ -4860,6 +4895,9 @@
     state.profile.username = un;
     state.profile.phone = authState.fullPhone;
     state.profile.loggedIn = true;
+    /* Галочка и знак разработчика — только у @bluedibless. */
+    state.profile.verified = isOwnerUsername(un);
+    state.profile.dev = isOwnerUsername(un);
     state.profile.createdAt = state.profile.createdAt || Date.now();
     applyProfile();
     save();

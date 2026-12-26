@@ -882,6 +882,9 @@ body.theme-dark .prof-username, body.theme-dark .prof-status.online { color: var
 .call-btn:hover { transform: translateY(-2px); }
 .call-btn:active { transform: scale(0.9); }
 .call-btn.end { color: var(--coral-ink); background: var(--coral); }
+.call-btn.accept { color: #fff; background: #2FBF71; }
+.call.incoming .call-avatar .avatar { animation: callPulse 0.9s ease-in-out infinite; }
+.call.incoming .call-wave { animation: waitPulse 1.2s ease-in-out infinite; }
 .call-btn.mute.off { background: #E86AA6; color: #FFFFFF; }
 .call-btn.active { background: #D4559A; color: #fff; }
 .call-note { margin-top: 16px; font-size: 11.5px; color: var(--plum-2); line-height: 1.4; }

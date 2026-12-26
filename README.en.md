@@ -24,6 +24,11 @@
 - **Settings**: themes (dark, light, Ocean, Sunset), accent colours, notifications, privacy, security, data.
 - **Saved messages** — personal notes.
 
+### What's new in 2.3
+
+- **Real audio calls.** Press the phone icon in the chat header or "Аудиозвонок" in a profile — the other person gets a call over the online network (MQTT): an **Incoming call** window with the caller's name and avatar, a **ringtone melody**, a **Windows notification** ("… is calling you") and vibration on mobile. Accept / decline buttons. Once accepted, voice flows peer-to-peer via **WebRTC** (microphone on both sides), with a mute button and a call timer; End closes the call for both. No answer in 45 s — "No answer".
+- **Checkmark and developer sign removed.** Previously every new profile had the verified badge and the `< />` developer mark by default. They are no longer granted: existing profiles have the badges and the "Разработчик Telegram You" bio reset on launch.
+
 ### What's new in 2.2
 
 - **Search by @username.** Type `@username` (or just a latin username) in the search bar — the app looks it up in the online username index and shows the person under "Поиск по @username": name, `@username`, bio and online status. Click to open a chat and start messaging. Only users whose Settings → Privacy → "@username" visibility is "Everyone" are indexed; changing the username removes the old entry.

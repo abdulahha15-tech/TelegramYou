@@ -41,6 +41,8 @@ The app works **online only**: without internet it shows a "Waiting for network�
 
 Requires Windows 10/11 and Microsoft Edge (preinstalled on Windows).
 
+**Desktop shortcut.** `TelegramYou.exe` is now self-contained: the UI is embedded inside the file. Copy the single `TelegramYou.exe` (1.3 MB) anywhere — desktop, a folder — or create a shortcut: on launch it unpacks the UI to `%LOCALAPPDATA%\TelegramYou\app` and opens. The `www` folder next to it is optional (if present, it is used).
+
 ## How it works
 
 - UI: `index.html`, `index.css`, `app.js` (no frameworks); landing page: `docs/index.html`.

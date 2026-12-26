@@ -1,6 +1,8 @@
 using System;
 using System.Diagnostics;
 using System.IO;
+using System.IO.Compression;
+using System.Reflection;
 using System.Runtime.InteropServices;
 using System.Text;
 using System.Threading;
@@ -20,11 +22,50 @@ namespace TelegramYouLauncher
         {
             try
             {
-                string appDir = AppDomain.CurrentDomain.BaseDirectory;
-                string index = Path.Combine(appDir, "www", "index.html");
+                string exePath = Assembly.GetExecutingAssembly().Location;
+                string baseDir = Path.GetDirectoryName(exePath);
+                string index = Path.Combine(baseDir, "www", "index.html");
+                string appDir = baseDir;
+
+                // Если папки www рядом с exe нет (например, exe скопирован на рабочий стол
+                // или запущен через ярлык) — распаковываем встроенную копию интерфейса.
                 if (!File.Exists(index))
                 {
-                    MessageBox.Show("Не найдены файлы Telegram You (www\\index.html) рядом с TelegramYou.exe.\nРаспакуйте архив целиком.", "Telegram You", MessageBoxButtons.OK, MessageBoxIcon.Error);
+                    string dataRoot = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "TelegramYou");
+                    string extractedDir = Path.Combine(dataRoot, "app");
+                    string stampFile = Path.Combine(extractedDir, ".build");
+                    string stamp = new FileInfo(exePath).Length + "_" + new FileInfo(exePath).LastWriteTimeUtc.Ticks;
+                    string extractedIndex = Path.Combine(extractedDir, "www", "index.html");
+                    bool needExtract = !File.Exists(extractedIndex);
+                    if (!needExtract)
+                    {
+                        try { needExtract = !File.Exists(stampFile) || File.ReadAllText(stampFile).Trim() != stamp; }
+                        catch { needExtract = true; }
+                    }
+                    if (needExtract)
+                    {
+                        string zipPath = Path.Combine(dataRoot, "www_bundle.zip");
+                        if (Directory.Exists(extractedDir)) Directory.Delete(extractedDir, true);
+                        Directory.CreateDirectory(extractedDir);
+                        using (Stream s = Assembly.GetExecutingAssembly().GetManifestResourceStream("TelegramYou.www.zip"))
+                        {
+                            if (s == null) throw new FileNotFoundException("Встроенный интерфейс не найден");
+                            using (var fs = File.Create(zipPath)) s.CopyTo(fs);
+                        }
+                        ZipFile.ExtractToDirectory(zipPath, Path.Combine(extractedDir, "www"));
+                        File.Delete(zipPath);
+                        File.WriteAllText(stampFile, stamp);
+                    }
+                    if (File.Exists(extractedIndex))
+                    {
+                        index = extractedIndex;
+                        appDir = extractedDir;
+                    }
+                }
+
+                if (!File.Exists(index))
+                {
+                    MessageBox.Show("Не найдены файлы Telegram You (www\\index.html).\nСкопируйте TelegramYou.exe заново или распакуйте архив целиком.", "Telegram You", MessageBoxButtons.OK, MessageBoxIcon.Error);
                     return 1;
                 }
 

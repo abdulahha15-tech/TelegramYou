@@ -38,24 +38,14 @@ function New-IcoFromPng([string]$png, [string]$icoOut, [int[]]$sizes) {
   Write-Host "ICO: $icoOut ($((Get-Item $icoOut).Length) bytes)"
 }
 
-Write-Host '[1/4] Icon...'
+Write-Host '[1/5] Icon...'
 $ico = Join-Path $root 'assets\icon.ico'
 New-IcoFromPng (Join-Path $root 'assets\icon.png') $ico @(16, 24, 32, 48, 64, 128, 256)
 
-Write-Host '[2/4] Compile TelegramYou.exe...'
+Write-Host '[2/5] Stage www...'
 $dist = Join-Path $root 'dist'
 if (Test-Path $dist) { Remove-Item $dist -Recurse -Force }
 New-Item -ItemType Directory -Path (Join-Path $dist 'www\assets') -Force | Out-Null
-
-$csc = 'C:\Windows\Microsoft.NET\Framework64\v4.0.30319\csc.exe'
-$outExe = Join-Path $dist 'TelegramYou.exe'
-$src = Join-Path $root 'src\Program.cs'
-$cscArgs = @('/nologo', '/target:winexe', '/platform:anycpu', '/optimize+', ('/win32icon:' + $ico), ('/out:' + $outExe), $src, '/r:System.dll', '/r:System.Windows.Forms.dll', '/r:System.Core.dll')
-& $csc @cscArgs
-if ($LASTEXITCODE -ne 0) { throw "csc failed: $LASTEXITCODE" }
-Write-Host ("TelegramYou.exe: {0} KB" -f [math]::Round((Get-Item $outExe).Length / 1KB))
-
-Write-Host '[3/4] Stage www...'
 Copy-Item (Join-Path $root 'index.html') (Join-Path $dist 'www') -Force
 Copy-Item (Join-Path $root 'index.css') (Join-Path $dist 'www') -Force
 Copy-Item (Join-Path $root 'app.js') (Join-Path $dist 'www') -Force
@@ -70,16 +60,33 @@ if (Test-Path $vendorSrc) {
   New-Item -ItemType Directory -Path (Join-Path $dist 'www\assets\vendor') -Force | Out-Null
   Get-ChildItem $vendorSrc -File | ForEach-Object { Copy-Item $_.FullName -Destination (Join-Path $dist 'www\assets\vendor') -Force }
 }
+
+Write-Host '[3/5] Bundle www -> embedded www.zip...'
+$bundle = Join-Path $dist 'www_bundle.zip'
+if (Test-Path $bundle) { Remove-Item $bundle -Force }
+Compress-Archive -Path (Join-Path $dist 'www\*') -DestinationPath $bundle -CompressionLevel Optimal
+
+Write-Host '[4/5] Compile TelegramYou.exe (self-contained launcher)...'
+$csc = 'C:\Windows\Microsoft.NET\Framework64\v4.0.30319\csc.exe'
+$outExe = Join-Path $dist 'TelegramYou.exe'
+$src = Join-Path $root 'src\Program.cs'
+$cscArgs = @('/nologo', '/target:winexe', '/platform:anycpu', '/optimize+', ('/win32icon:' + $ico), ('/out:' + $outExe), ('/resource:' + $bundle + ',TelegramYou.www.zip'), $src, '/r:System.dll', '/r:System.Windows.Forms.dll', '/r:System.Core.dll', '/r:System.IO.Compression.dll', '/r:System.IO.Compression.FileSystem.dll')
+& $csc @cscArgs
+if ($LASTEXITCODE -ne 0) { throw "csc failed: $LASTEXITCODE" }
+Remove-Item $bundle -Force
+Write-Host ("TelegramYou.exe: {0} KB" -f [math]::Round((Get-Item $outExe).Length / 1KB))
+
 $readme = @"
-Telegram You 1.0 - tvoj messendzher v stile Material 3 Expressive
+Telegram You 1.1 - tvoj messendzher v stile Material 3 Expressive
 ================================================================
 Zapusk: TelegramYou.exe (otkroet okno prilozheniya-bez-ramok cherez Microsoft Edge).
 Trebuet Windows 10/11 i ustanovlennyj Microsoft Edge (est v sisteme po umolchaniyu).
 Rabotaet tolko cherez internet (soobshcheniya, poisk po nomeru, pogoda).
+Interfejs vstroen v exe: exe mozhno skopirovat na rabochij stol i zapuskat cherez yarlyk.
 Dannye (chaty, nastroyki) hranyatsya v %LOCALAPPDATA%\TelegramYou.
-Udalenie: udalite papku Telegram You.
+Udalenie: udalite yarlyk, papku %LOCALAPPDATA%\TelegramYou i papku programmy.
 "@
 Set-Content (Join-Path $dist 'README.txt') $readme -Encoding UTF8
 
-Write-Host '[4/4] Files:'
+Write-Host '[5/5] Files:'
 Get-ChildItem $dist -Recurse -File | ForEach-Object { "{0,-28} {1,8}" -f $_.FullName.Substring($dist.Length + 1), $_.Length }

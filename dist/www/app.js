@@ -2233,7 +2233,6 @@
         '<div class="prof-about">' + (p.about ? esc(p.about) : (p.aboutHidden ? 'Пользователь скрыл описание.' : 'Пользователь пока ничего не рассказал о себе.')) + '</div>' +
       '</div>' +
       '<div class="set-card prof-card"><h4>Информация</h4>' +
-        '<div class="info-row"><span>Тип аккаунта</span><span>' + typeLabel + '</span></div>' +
         (p.type === 'user' && pDigits ? '<div class="info-row"><span>В контактах</span><span>' + (inContacts ? 'да' : 'нет') + '</span></div>' : '') +
         (blockedNow ? '<div class="info-row"><span>Блокировка</span><span>заблокирован</span></div>' : '') +
         (p.username ? '<div class="info-row"><span>Имя пользователя</span><span>@' + esc(p.username) + '</span></div>' : (p.usernameHidden ? '<div class="info-row"><span>Имя пользователя</span><span>скрыт</span></div>' : '')) +

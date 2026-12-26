@@ -14,7 +14,7 @@
 - **Real online messaging.** Direct chats run over an MQTT broker via secure WebSocket (WSS). Messages arrive in real time; if the recipient is offline, the message waits in a queue and is delivered on connect. Online status and read receipts included.
 - **Search by phone number.** Type a number in the search box — the app looks it up in the online directory and opens a chat.
 - **Profile badges.** Verified check mark and a developer `</>` sign next to your name. "About me" field (up to 200 characters).
-- **Privacy.** Hide your phone number, @username, avatar and bio in Settings → Privacy — others see "hidden" instead.
+- **Privacy.** Choose who sees your phone number, @username, avatar and "About me": "Everyone", "Contacts only" (people you already have a personal chat with) or "Nobody". Hidden items show as "hidden", and a hidden avatar is replaced with a neutral person silhouette (no question mark). You always see your own data.
 - **Groups and channels** (local).
 - **Filter tabs** "All · New · Groups" in the Material 3 Expressive style.
 - **Weather & buses tab** — 16 cities, all 7 districts and 143 streets of Krasnoyarsk, Open-Meteo forecast for the selected street and bus schedules.
@@ -39,7 +39,7 @@ The app works **online only**: without internet it shows a "Waiting for network�
 2. Run `TelegramYou.exe` (portable, no installation; keep the `www` folder next to it).
 3. On first launch, sign in with a phone number: a new number creates an account immediately; for a registered number the code is delivered to the built-in "Telegram You · Security" chat.
 
-Requires Windows 10/11 and Microsoft Edge (preinstalled on Windows).
+Requires Windows 10/11 and any modern browser: **Microsoft Edge** (default), **Google Chrome**, **Opera / Opera GX**, **Firefox**, **Brave**, **Yandex Browser** or **Vivaldi**. The launcher picks an installed browser automatically. Force a specific one with `TelegramYou.exe --browser=chrome` (`edge`, `opera`, `operagx`, `firefox`, `brave`, `yandex`, `vivaldi`) or put its name into `%LOCALAPPDATA%\TelegramYou\browser.txt`. Edge, Chrome, Brave, Yandex and Vivaldi open the app in a frameless window; Opera / Opera GX and Firefox — in a regular window.
 
 **Desktop shortcut.** `TelegramYou.exe` is now self-contained: the UI is embedded inside the file. Copy the single `TelegramYou.exe` (1.3 MB) anywhere — desktop, a folder — or create a shortcut: on launch it unpacks the UI to `%LOCALAPPDATA%\TelegramYou\app` and opens. The `www` folder next to it is optional (if present, it is used).
 

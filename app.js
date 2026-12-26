@@ -127,6 +127,16 @@
       '</svg>';
   }
 
+  function baseAvatarSvg(color) {
+    var bc = badgeColors(color || 'berry');
+    return '<svg viewBox="0 0 64 64" aria-hidden="true" focusable="false">' +
+      '<circle cx="32" cy="32" r="32" fill="' + bc.outer + '"/>' +
+      '<path d="' + BLOB_D + '" fill="' + bc.inner + '"/>' +
+      '<circle cx="32" cy="24.5" r="7.6" fill="#FFFFFF" fill-opacity="0.92"/>' +
+      '<path d="M17.8 48.5c1.5-7.6 6.8-11.4 14.2-11.4s12.7 3.8 14.2 11.4z" fill="#FFFFFF" fill-opacity="0.92"/>' +
+      '</svg>';
+  }
+
   function defaultSettings() {
     return {
       profileVisible: 'all',
@@ -141,10 +151,10 @@
       mediaKeep: 'month',
       enterSend: true,
       interfaceLang: 'ru',
-      hidePhone: false,
-      hideUsername: false,
-      hideAvatar: false,
-      hideAbout: false
+      visPhone: 'all',
+      visUsername: 'all',
+      visAvatar: 'all',
+      visAbout: 'all'
     };
   }
 
@@ -197,7 +207,11 @@
             if (!parsed.profile.theme || parsed.profile.theme === 'meadow') parsed.profile.theme = 'dark';
             parsed.profile.accent = parsed.profile.accent || 'sky';
             if (parsed.profile.sound === undefined) parsed.profile.sound = true;
-            parsed.profile.settings = Object.assign(defaultSettings(), parsed.profile.settings || {});
+            var oldSet = parsed.profile.settings || {};
+            parsed.profile.settings = Object.assign(defaultSettings(), oldSet);
+            ['Phone', 'Username', 'Avatar', 'About'].forEach(function (kk) {
+              if (oldSet['hide' + kk] && !oldSet['vis' + kk]) parsed.profile.settings['vis' + kk] = 'nobody';
+            });
             if (!parsed.profile.username) parsed.profile.username = 'alexey';
             if (parsed.profile.loggedIn === undefined) parsed.profile.loggedIn = false;
             if (!parsed.profile.phone) parsed.profile.phone = '';
@@ -315,7 +329,7 @@
     var a = item.avatar || av('?', GRADS.sky);
     var inner = a.photo
       ? '<img src="' + esc(a.photo) + '" alt="">'
-      : badgeSvg(a.letter, a.color);
+      : (a.base ? baseAvatarSvg(a.color) : badgeSvg(a.letter, a.color));
     var dot = (item.type === 'user' && item.online) ? '<i class="online-dot"></i>' : '';
     return '<div class="avatar ' + (cls || '') + '">' + inner + dot + '</div>';
   }
@@ -470,12 +484,67 @@
     var d = NET.ownDigits || '';
     if (d && NET.connected && NET.client) clearRetained(NET_NS + 'dir/' + d);
   }
+  function phoneHash(owner, viewer) {
+    var str = String(owner) + ':' + String(viewer) + ':tyou';
+    var h1 = 0x811c9dc5, h2 = 0x01000193;
+    for (var i = 0; i < str.length; i++) {
+      var c = str.charCodeAt(i);
+      h1 = (((h1 ^ c) * 16777619) >>> 0);
+      h2 = (((h2 + c) * 2654435761) >>> 0);
+    }
+    return ('00000000' + h1.toString(16)).slice(-8) + ('00000000' + h2.toString(16)).slice(-8);
+  }
+  var VIS_LABELS = { all: 'Все', contacts: 'Только контакты', nobody: 'Никто' };
+  function visAud(S, key) {
+    if (!S) return 'all';
+    var k = 'vis' + key.charAt(0).toUpperCase() + key.slice(1);
+    if (S[k]) return S[k];
+    var hk = 'hide' + key.charAt(0).toUpperCase() + key.slice(1);
+    return S[hk] ? 'nobody' : 'all';
+  }
+  function myContactDigits() {
+    var out = [], me = myDigits();
+    state.order.forEach(function (id) {
+      var c = getChat(id);
+      if (c && c.type === 'user' && c.phone) { var d = normalizePhone(c.phone); if (d && d !== me && out.indexOf(d) === -1) out.push(d); }
+    });
+    return out;
+  }
+  function fieldVisible(key, viewerDigits) {
+    var S = state.profile.settings || (state.profile.settings = defaultSettings());
+    var aud = visAud(S, key);
+    if (aud === 'all') return true;
+    if (aud === 'contacts') return myContactDigits().indexOf(viewerDigits) !== -1;
+    return false;
+  }
+  function recVisible(rec, key, viewerDigits) {
+    if (!rec) return true;
+    if (rec.vis) {
+      var aud = rec.vis[key] || 'all';
+      if (aud === 'all') return true;
+      if (aud === 'contacts') return !!(rec.contacts && rec.contacts.indexOf(phoneHash(rec.digits, viewerDigits)) !== -1);
+      return false;
+    }
+    var k = 'hide' + key.charAt(0).toUpperCase() + key.slice(1);
+    return !rec[k];
+  }
   function publishDir() {
     if (!NET.connected || !NET.client || !state.profile.loggedIn) return;
     var d = myDigits();
     if (!d) return;
     var P = state.profile, PS = P.settings || (P.settings = defaultSettings());
-    var rec = { digits: d, name: P.name || 'Пользователь', phone: PS.hidePhone ? '' : (P.phone || ('+' + d)), username: PS.hideUsername ? '' : (P.username || ''), about: PS.hideAbout ? '' : (P.about || ''), avatar: PS.hideAvatar ? anonAvatar() : netDirAvatar(), verified: !!P.verified, dev: !!P.dev, hidePhone: !!PS.hidePhone, hideUsername: !!PS.hideUsername, hideAvatar: !!PS.hideAvatar, hideAbout: !!PS.hideAbout, ts: Date.now() };
+    var vis = { phone: visAud(PS, 'phone'), username: visAud(PS, 'username'), avatar: visAud(PS, 'avatar'), about: visAud(PS, 'about') };
+    var contacts = [];
+    myContactDigits().forEach(function (cd) { contacts.push(phoneHash(d, cd)); });
+    var rec = {
+      digits: d, name: P.name || 'Пользователь', verified: !!P.verified, dev: !!P.dev,
+      vis: vis, contacts: contacts,
+      phone: vis.phone === 'nobody' ? '' : (P.phone || ('+' + d)),
+      username: vis.username === 'nobody' ? '' : (P.username || ''),
+      about: vis.about === 'nobody' ? '' : (P.about || ''),
+      avatar: vis.avatar === 'nobody' ? null : netDirAvatar(),
+      ts: Date.now()
+    };
     try { NET.client.publish(NET_NS + 'dir/' + d, JSON.stringify(rec), { retain: true, qos: 0 }); } catch (e) {}
   }
   function schedulePublishDir() { if (dirPubTimer) clearTimeout(dirPubTimer); dirPubTimer = setTimeout(function () { dirPubTimer = null; publishDir(); }, 700); }
@@ -525,21 +594,34 @@
     state.order.forEach(function (id) { var c = getChat(id); if (c && c.type === 'user' && normalizePhone(c.phone) === digits) found = c; });
     return found;
   }
+  function applyRecToChat(chat, rec) {
+    if (!chat || !rec) return;
+    var viewer = myDigits();
+    if (rec.name) chat.name = rec.name;
+    var hf;
+    if (rec.vis || rec.contacts) {
+      hf = { phone: !recVisible(rec, 'phone', viewer), username: !recVisible(rec, 'username', viewer), avatar: !recVisible(rec, 'avatar', viewer), about: !recVisible(rec, 'about', viewer) };
+    } else {
+      hf = { phone: !!rec.hidePhone, username: !!rec.hideUsername, avatar: !!rec.hideAvatar, about: !!rec.hideAbout };
+    }
+    chat.hideFlags = hf;
+    chat.username = hf.username ? '' : sanitizeUsername(rec.username || '');
+    chat.about = hf.about ? '' : (rec.about || '');
+    chat.avatar = hf.avatar ? anonAvatar() : ((rec.avatar && rec.avatar.letter) ? { letter: rec.avatar.letter, color: rec.avatar.color || 'sky', photo: rec.avatar.photo || '' } : makePeerAvatar(chat.name));
+    if (('verified' in rec) || ('dev' in rec)) { chat.verified = !!rec.verified; chat.dev = !!rec.dev; }
+  }
   function ensureOnlineChat(rec) {
     var d = normalizePhone(rec.digits || rec.phone || '');
     if (!d) return null;
     var chat = findOnlineChat(d);
-    if (chat) {
-      if (rec && ('verified' in rec)) { chat.verified = !!rec.verified; chat.dev = !!rec.dev; }
-      if (rec && Array.isArray(rec.chatFlagsApply)) {}
-      return chat;
-    }
+    if (chat) { applyRecToChat(chat, rec); return chat; }
     var nm = rec.name || ('+' + d);
-    var hf = { phone: !!rec.hidePhone, username: !!rec.hideUsername, avatar: !!rec.hideAvatar, about: !!rec.hideAbout };
-    chat = { id: 'ol_' + d, type: 'user', name: nm, username: hf.username ? '' : sanitizeUsername(rec.username || ''), phone: ('+' + d), about: hf.about ? '' : (rec.about || ''), avatar: (hf.avatar ? anonAvatar() : makePeerAvatar(nm)), verified: !!rec.verified, dev: !!rec.dev, hideFlags: hf, status: 'в сети', online: true, pinned: false, muted: false, unread: 0, draft: '', messages: [] };
+    chat = { id: 'ol_' + d, type: 'user', name: nm, username: '', phone: ('+' + d), about: '', avatar: makePeerAvatar(nm), verified: false, dev: false, hideFlags: { phone: false, username: false, avatar: false, about: false }, status: 'в сети', online: true, pinned: false, muted: false, unread: 0, draft: '', messages: [] };
     state.chats[chat.id] = chat;
     var pos = state.order.indexOf('service');
     state.order.splice(pos === -1 ? 0 : pos + 1, 0, chat.id);
+    applyRecToChat(chat, rec);
+    schedulePublishDir();
     return chat;
   }
   function receiveOnlineMessage(p) {
@@ -582,8 +664,9 @@
     if (!to) return;
     var netId = 'n' + Date.now().toString(36) + Math.random().toString(36).slice(2, 8);
     m.netId = netId; m.online = true; m.failed = false;
-    var SP = state.profile, SS = SP.settings || (SP.settings = defaultSettings());
-    var payload = { id: netId, from: '+' + myDigits(), fromDigits: myDigits(), fromName: SP.name || 'Пользователь', fromUsername: SS.hideUsername ? '' : (SP.username || ''), fromAbout: SS.hideAbout ? '' : (SP.about || ''), fromVerified: !!SP.verified, fromDev: !!SP.dev, fromHidePhone: !!SS.hidePhone, fromHideUsername: !!SS.hideUsername, fromHideAvatar: !!SS.hideAvatar, fromHideAbout: !!SS.hideAbout, to: '+' + to, type: m.type || 'text', text: m.text || m.caption || '', time: m.time || Date.now() };
+    var SP = state.profile;
+    var visPhoneTo = fieldVisible('phone', to), visUserTo = fieldVisible('username', to), visAvaTo = fieldVisible('avatar', to), visAboutTo = fieldVisible('about', to);
+    var payload = { id: netId, from: '+' + myDigits(), fromDigits: myDigits(), fromName: SP.name || 'Пользователь', fromUsername: visUserTo ? (SP.username || '') : '', fromAbout: visAboutTo ? (SP.about || '') : '', fromVerified: !!SP.verified, fromDev: !!SP.dev, fromHidePhone: !visPhoneTo, fromHideUsername: !visUserTo, fromHideAvatar: !visAvaTo, fromHideAbout: !visAboutTo, to: '+' + to, type: m.type || 'text', text: m.text || m.caption || '', time: m.time || Date.now() };
     try { NET.client.publish(NET_NS + 'in/' + to + '/' + netId, JSON.stringify(payload), { retain: true, qos: 0 }); } catch (e) { m.failed = true; }
   }
   function openPhoneChat(rec) {
@@ -681,9 +764,9 @@
       if (recs.length) {
         phHtml += recs.slice(0, 8).map(function (r, i) {
           return '<button class="chat-item pub-item" data-phone="' + esc(r.digits) + '" style="--i:' + i + '">' +
-            avatarHtml({ avatar: (r.hideAvatar ? anonAvatar() : makePeerAvatar(r.name || ('+' + r.digits))), type: 'user', online: true }, 'ci-avatar') +
+            avatarHtml({ avatar: (recVisible(r, 'avatar', selfD) ? ((r.avatar && r.avatar.letter) ? r.avatar : makePeerAvatar(r.name || ('+' + r.digits))) : anonAvatar()), type: 'user', online: true }, 'ci-avatar') +
             '<span class="ci-main"><span class="ci-top"><span class="ci-name">' + esc(r.name || ('+' + r.digits)) + nameBadgesHtml(r) + '</span></span>' +
-            '<span class="ci-bottom"><span class="ci-preview">' + (r.hidePhone ? 'номер скрыт' : esc(r.phone || ('+' + r.digits))) + ((!r.hideUsername && r.username) ? ' · @' + esc(r.username) : '') + '</span></span></span>' +
+            '<span class="ci-bottom"><span class="ci-preview">' + (recVisible(r, 'phone', selfD) ? esc(r.phone || ('+' + r.digits)) : 'номер скрыт') + ((recVisible(r, 'username', selfD) && r.username) ? ' · @' + esc(r.username) : '') + '</span></span></span>' +
             '<span class="ci-col"><span class="ci-time"></span><span class="ci-flags"><span class="pub-type">в сети</span></span></span></button>';
         }).join('');
       } else {
@@ -874,7 +957,7 @@
     if (o.dev) h += devBadgeHtml();
     return h ? '<span class="name-badges">' + h + '</span>' : '';
   }
-  function anonAvatar() { return makePeerAvatar('?'); }
+  function anonAvatar() { return { letter: '', color: 'berry', photo: '', base: true }; }
 
   function renderHeader() {
     var chat = activeChat();
@@ -1753,12 +1836,12 @@
         settingsSw(S, 'onlineStatus', 'setOnline', 'Показывать, что я в сети') +
         settingsSw(S, 'readReceipts', 'setReceipts', 'Отправлять отчёт о прочтении') +
         '</div>' +
-        '<div class="set-card"><h4>Скрыть из профиля</h4>' +
-        settingsSw(S, 'hidePhone', 'setHidePhone', 'Скрыть номер телефона') +
-        settingsSw(S, 'hideUsername', 'setHideUsername', 'Скрыть @username') +
-        settingsSw(S, 'hideAvatar', 'setHideAvatar', 'Скрыть аватарку') +
-        settingsSw(S, 'hideAbout', 'setHideAbout', 'Скрыть описание «О себе»') +
-        '<p class="set-note">Скрытые данные не передаются другим: их не видно в поиске по номеру и в онлайн-профиле. Номер по-прежнему используется для входа и для того, чтобы вас могли найти по номеру.</p></div>';
+        '<div class="set-card"><h4>Кто видит данные профиля</h4>' +
+        settingsSel(S, 'visPhone', 'Номер телефона', [['all', 'Все'], ['contacts', 'Только контакты'], ['nobody', 'Никто']], 'setVisPhone') +
+        settingsSel(S, 'visUsername', '@username', [['all', 'Все'], ['contacts', 'Только контакты'], ['nobody', 'Никто']], 'setVisUsername') +
+        settingsSel(S, 'visAvatar', 'Аватарка', [['all', 'Все'], ['contacts', 'Только контакты'], ['nobody', 'Никто']], 'setVisAvatar') +
+        settingsSel(S, 'visAbout', 'Описание «О себе»', [['all', 'Все'], ['contacts', 'Только контакты'], ['nobody', 'Никто']], 'setVisAbout') +
+        '<p class="set-note">«Только контакты» — данные видят те, с кем у вас уже есть личный чат в Telegram You; остальные увидят «скрыто», а вместо аватарки — базовую картинку. «Никто» — скрыто от всех. Самому себе данные всегда видны. Номер по-прежнему используется для входа и для того, чтобы вас могли найти по номеру.</p></div>';
     }
     if (page === 'security') {
       return '<div class="set-card"><h4>Безопасность</h4>' +
@@ -1788,7 +1871,7 @@
     if (page === 'about') {
       return '<div class="set-card"><h4>О программе</h4>' +
         '<div class="info-row"><span>Приложение</span><span>Telegram You</span></div>' +
-        '<div class="info-row"><span>Версия</span><span>1.1</span></div>' +
+        '<div class="info-row"><span>Версия</span><span>1.2</span></div>' +
         '<div class="info-row"><span>Режим</span><span id="aboutNetMode">' + onlineModeLabel() + '</span></div>' +
         '<div class="info-row"><span>Погода</span><span>Open-Meteo</span></div>' +
         '<p class="set-note" style="margin-top:8px">Онлайн-мессенджер в стиле Material 3 Expressive. Работает только через интернет: сообщения, поиск людей по номеру телефона и прогноз погоды идут в реальном времени.</p></div>';
@@ -1943,7 +2026,9 @@
       var selEl = e.target.closest('select[data-setting]');
       if (selEl) {
         var S = state.profile.settings || (state.profile.settings = defaultSettings());
-        S[selEl.getAttribute('data-setting')] = selEl.value;
+        var skey = selEl.getAttribute('data-setting');
+        S[skey] = selEl.value;
+        if (skey.indexOf('vis') === 0) publishDir();
         save();
         return;
       }
@@ -2062,21 +2147,23 @@
     var openChats = state.order.length;
     var msgs = state.order.reduce(function (s, id) { return s + getChat(id).messages.length; }, 0);
     var S = state.profile.settings || (state.profile.settings = defaultSettings());
-    var unTxt = S.hideUsername ? '<i>скрыт от других</i>' : '@' + esc(state.profile.username || 'alexey');
-    var phoneTxt = S.hidePhone ? '<i>скрыт от других</i>' : esc(state.profile.phone || 'не указан');
-    var aboutTxt = S.hideAbout ? '<i>скрыто от других</i>' : (state.profile.about ? esc(state.profile.about) : '<i>не заполнено</i>');
+    var vPhone = VIS_LABELS[visAud(S, 'phone')] || 'Все', vUser = VIS_LABELS[visAud(S, 'username')] || 'Все', vAva = VIS_LABELS[visAud(S, 'avatar')] || 'Все', vAbout = VIS_LABELS[visAud(S, 'about')] || 'Все';
     openModal(
-      '<div style="text-align:center">' + avatarHtml({ avatar: (S.hideAvatar ? anonAvatar() : profileAvatar()) }, 'avatar-96') + '</div>' +
+      '<div style="text-align:center">' + avatarHtml({ avatar: profileAvatar() }, 'avatar-96') + '</div>' +
       '<h3 style="text-align:center;padding-right:0;margin-top:12px">' + esc(state.profile.name) + nameBadgesHtml(state.profile) + '</h3>' +
-      '<p class="sub" style="text-align:center;margin-top:-8px">' + unTxt + '</p>' +
+      '<p class="sub" style="text-align:center;margin-top:-8px">@' + esc(state.profile.username || 'alexey') + '</p>' +
       '<p class="sub" style="text-align:center">' + esc(state.profile.status || '') + '</p>' +
       '<div class="info-sec"><h4>Статистика</h4>' +
       '<div class="info-row"><span>Чатов</span><span>' + openChats + '</span></div>' +
       '<div class="info-row"><span>Сообщений</span><span>' + msgs + '</span></div>' +
-      '<div class="info-row"><span>Телефон</span><span>' + phoneTxt + '</span></div>' +
-      '<div class="info-row"><span>О себе</span><span>' + aboutTxt + '</span></div>' +
-      '<div class="info-row"><span>Аватарка</span><span>' + (S.hideAvatar ? 'скрыта от других' : 'видна другим') + '</span></div>' +
+      '<div class="info-row"><span>Телефон</span><span>' + esc(state.profile.phone || 'не указан') + '</span></div>' +
+      '<div class="info-row"><span>О себе</span><span>' + (state.profile.about ? esc(state.profile.about) : '<i>не заполнено</i>') + '</span></div>' +
       '<div class="info-row"><span>Режим</span><span id="infoNetMode">' + onlineModeLabel() + '</span></div></div>' +
+      '<div class="info-sec"><h4>Кто это видит</h4>' +
+      '<div class="info-row"><span>Аватарка</span><span>' + vAva + '</span></div>' +
+      '<div class="info-row"><span>Номер телефона</span><span>' + vPhone + '</span></div>' +
+      '<div class="info-row"><span>@username</span><span>' + vUser + '</span></div>' +
+      '<div class="info-row"><span>«О себе»</span><span>' + vAbout + '</span></div></div>' +
       '<div class="modal-actions"><button class="btn ghost" data-modal-close>Закрыть</button><button class="btn" id="profSettings">Настройки</button></div>'
     );
     $('#profSettings').addEventListener('click', function () { closeModal(); openSettingsTab('main'); });

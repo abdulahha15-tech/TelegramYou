@@ -70,14 +70,14 @@ Write-Host '[4/5] Compile TelegramYou.exe (self-contained launcher)...'
 $csc = 'C:\Windows\Microsoft.NET\Framework64\v4.0.30319\csc.exe'
 $outExe = Join-Path $dist 'TelegramYou.exe'
 $src = Join-Path $root 'src\Program.cs'
-$cscArgs = @('/nologo', '/target:winexe', '/platform:anycpu', '/optimize+', ('/win32icon:' + $ico), ('/out:' + $outExe), ('/resource:' + $bundle + ',TelegramYou.www.zip'), $src, '/r:System.dll', '/r:System.Windows.Forms.dll', '/r:System.Core.dll', '/r:System.IO.Compression.dll', '/r:System.IO.Compression.FileSystem.dll')
+$cscArgs = @('/nologo', '/target:winexe', '/platform:anycpu', '/optimize+', ('/win32icon:' + $ico), ('/out:' + $outExe), ('/resource:' + $bundle + ',TelegramYou.www.zip'), $src, '/r:System.dll', '/r:System.Windows.Forms.dll', '/r:System.Drawing.dll', '/r:System.Core.dll', '/r:System.IO.Compression.dll', '/r:System.IO.Compression.FileSystem.dll')
 & $csc @cscArgs
 if ($LASTEXITCODE -ne 0) { throw "csc failed: $LASTEXITCODE" }
 Remove-Item $bundle -Force
 Write-Host ("TelegramYou.exe: {0} KB" -f [math]::Round((Get-Item $outExe).Length / 1KB))
 
 $readme = @"
-Telegram You 2.6 - tvoj messendzher v stile Material 3 Expressive
+Telegram You 2.7 - tvoj messendzher v stile Material 3 Expressive
 ================================================================
 Zapusk: TelegramYou.exe (otkroet okno prilozheniya-bez-ramok cherez Microsoft Edge).
 Trebuet Windows 10/11 i ustanovlennyj Microsoft Edge (est v sisteme po umolchaniyu).

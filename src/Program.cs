@@ -1,9 +1,11 @@
 using System;
 using System.Collections.Generic;
 using System.Diagnostics;
+using System.Drawing;
 using System.IO;
 using System.IO.Compression;
 using System.Net;
+using System.Net.Sockets;
 using System.Reflection;
 using System.Runtime.InteropServices;
 using System.Text;
@@ -20,7 +22,7 @@ namespace TelegramYouLauncher
         [DllImport("user32.dll")]
         private static extern bool SetForegroundWindow(IntPtr h);
 
-        private const string AppVersion = "2.6";
+        private const string AppVersion = "2.7";
         private const string UpdateRepo = "abdulahha15-tech/TelegramYou";
         private static string UpdateDir { get { return Path.Combine(LocalAppData, "TelegramYou", "update"); } }
 
@@ -164,6 +166,127 @@ namespace TelegramYouLauncher
             catch (Exception ex) { UpdLog("ERR " + ex.GetType().Name + ": " + ex.Message); }
         }
 
+        /* ---------- Нативные уведомления Windows (через трей) ----------
+           Страница шлёт GET http://127.0.0.1:47821/notify?title=...&text=... —
+           лаунчер показывает системное уведомление Windows (BalloonTip в области уведомлений). */
+        private static NotifyIcon _tray;
+        private static Control _notifyUi;
+
+        private static string NUrlDecode(string s)
+        {
+            try { return Uri.UnescapeDataString(s.Replace("+", " ")); } catch { return s; }
+        }
+
+        private static string NQueryParam(string path, string key)
+        {
+            int q = path.IndexOf('?');
+            if (q < 0) return "";
+            string qs = path.Substring(q + 1);
+            foreach (string part in qs.Split('&'))
+            {
+                int eq = part.IndexOf('=');
+                if (eq <= 0) continue;
+                if (string.Equals(part.Substring(0, eq), key, StringComparison.OrdinalIgnoreCase))
+                    return NUrlDecode(part.Substring(eq + 1));
+            }
+            return "";
+        }
+
+        private static void NotifyServerLoop()
+        {
+            TcpListener listener;
+            try { listener = new TcpListener(IPAddress.Loopback, 47821); listener.Start(); }
+            catch { return; }
+            while (true)
+            {
+                try
+                {
+                    using (TcpClient client = listener.AcceptTcpClient())
+                    {
+                        client.ReceiveTimeout = 1500; client.SendTimeout = 1500;
+                        using (NetworkStream stream = client.GetStream())
+                        {
+                            byte[] buf = new byte[8192]; int total = 0;
+                            while (total < buf.Length)
+                            {
+                                int n = stream.Read(buf, total, buf.Length - total);
+                                if (n <= 0) break;
+                                total += n;
+                                string cur = Encoding.ASCII.GetString(buf, 0, total);
+                                if (cur.IndexOf("\r\n\r\n", StringComparison.Ordinal) >= 0) break;
+                            }
+                            string req = Encoding.ASCII.GetString(buf, 0, total);
+                            int nl = req.IndexOf('\n');
+                            string first = nl > 0 ? req.Substring(0, nl).Trim() : req.Trim();
+                            string target = "/";
+                            int sp1 = first.IndexOf(' ');
+                            if (sp1 > 0)
+                            {
+                                int sp2 = first.IndexOf(' ', sp1 + 1);
+                                target = sp2 > sp1 ? first.Substring(sp1 + 1, sp2 - sp1 - 1) : first.Substring(sp1 + 1).Trim();
+                            }
+                            if (target.StartsWith("/notify", StringComparison.OrdinalIgnoreCase))
+                            {
+                                ShowNativeNotify(NQueryParam(target, "title"), NQueryParam(target, "text"));
+                            }
+                            string body = target.StartsWith("/ping", StringComparison.OrdinalIgnoreCase) ? "PONG" : "OK";
+                            byte[] resp = Encoding.ASCII.GetBytes("HTTP/1.1 200 OK\r\nContent-Type: text/plain; charset=utf-8\r\nAccess-Control-Allow-Origin: *\r\nContent-Length: " + body.Length + "\r\nConnection: close\r\n\r\n" + body);
+                            try { stream.Write(resp, 0, resp.Length); } catch { }
+                        }
+                    }
+                }
+                catch { }
+            }
+        }
+
+        private static void ShowNativeNotify(string title, string text)
+        {
+            try
+            {
+                if (_notifyUi == null || !_notifyUi.IsHandleCreated) return;
+                if (string.IsNullOrEmpty(title)) title = "Telegram You";
+                if (title.Length > 60) title = title.Substring(0, 60);
+                if (text != null && text.Length > 240) text = text.Substring(0, 240);
+                _notifyUi.BeginInvoke((Action)delegate
+                {
+                    try { if (_tray != null) _tray.ShowBalloonTip(8000, title, text ?? "", ToolTipIcon.Info); } catch { }
+                });
+            }
+            catch { }
+        }
+
+        private static void StartNotifyServer(string exePath)
+        {
+            try
+            {
+                var th = new Thread(delegate()
+                {
+                    try
+                    {
+                        _notifyUi = new Control();
+                        _notifyUi.CreateControl();
+                        Icon ico = null;
+                        try { ico = Icon.ExtractAssociatedIcon(exePath); } catch { }
+                        _tray = new NotifyIcon();
+                        _tray.Icon = ico ?? SystemIcons.Application;
+                        _tray.Text = "Telegram You";
+                        _tray.Visible = true;
+                        _tray.BalloonTipClicked += delegate
+                        {
+                            try { IntPtr h = FindWindow(null, "Telegram You"); if (h != IntPtr.Zero) SetForegroundWindow(h); } catch { }
+                        };
+                        var lt = new Thread(NotifyServerLoop); lt.IsBackground = true; lt.Start();
+                        Application.Run(new ApplicationContext());
+                    }
+                    catch { }
+                });
+                th.IsBackground = true;
+                th.SetApartmentState(ApartmentState.STA);
+                th.Start();
+            }
+            catch { }
+        }
+
         private class Engine
         {
             public string Name;
@@ -271,6 +394,7 @@ namespace TelegramYouLauncher
                         return 0;
                     }
 
+                    StartNotifyServer(exePath);
                     string exeArgs;
                     if (engine.IsFirefox)
                     {
@@ -288,7 +412,7 @@ namespace TelegramYouLauncher
                         sb.Append("--no-default-browser-check --disable-component-update --disable-domain-reliability ");
                         if (engine.Name == "edge")
                             sb.Append("--disable-features=msEdgeFirstRunExperience,msImplicitSignin,msEdgeOnRamp,EdgeCollections,msEdgeShoppingAssist,EdgeWallet,EdgeSidebar,msEdgeCopilot ");
-                        sb.Append("--disable-extensions --disable-notifications ");
+                        sb.Append("--disable-extensions ");
                         if (debug) sb.Append("--remote-debugging-port=9333 ");
                         // Opera и Opera GX игнорируют --app (открывают стартовую страницу), поэтому
                         // там открываем обычное окно с адресом приложения.

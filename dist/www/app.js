@@ -2388,6 +2388,8 @@
     drawWave();
     try { if (state.profile.sound !== false) playNotifySound(); } catch (e) {}
     ensureNotifyPermission();
+    /* Нативное уведомление Windows через лаунчер + браузерное как дублирующее (чтобы уведомление пришло и тому, кому звонят). */
+    try { nativeNotifyWin(chat.name + ' звонит вам', 'Telegram You · входящий звонок — откройте приложение, чтобы ответить'); } catch (e) {}
     try {
       if (typeof Notification !== 'undefined' && Notification.permission === 'granted' && stW.desktopNotify !== false) {
         var nt = new Notification(chat.name + ' звонит вам', { body: 'Telegram You · входящий звонок — откройте приложение, чтобы ответить', icon: 'assets/icon.png', tag: 'ty-call-' + callState.callId, requireInteraction: true });
@@ -2759,7 +2761,7 @@
     if (page === 'about') {
       return '<div class="set-card"><h4>О программе</h4>' +
         '<div class="info-row"><span>Приложение</span><span>Telegram You</span></div>' +
-        '<div class="info-row"><span>Версия</span><span>2.6</span></div>' +
+        '<div class="info-row"><span>Версия</span><span>2.7</span></div>' +
         '<div class="info-row"><span>Режим</span><span id="aboutNetMode">' + onlineModeLabel() + '</span></div>' +
         '<div class="info-row"><span>Погода</span><span>Open-Meteo</span></div>' +
         '<p class="set-note" style="margin-top:8px">Онлайн-мессенджер в стиле Material 3 Expressive. Работает только через интернет: сообщения, поиск людей по номеру телефона и прогноз погоды идут в реальном времени.</p></div>';
@@ -3701,11 +3703,25 @@
       });
     } catch (e) {}
   }
+  /* Нативное уведомление Windows: шлём событие в лаунчер (он показывает системное уведомление в области уведомлений). */
+  function nativeNotifyWin(title, text) {
+    try {
+      if (state.profile.settings && state.profile.settings.desktopNotify === false) return;
+      var t = encodeURIComponent(String(title || 'Telegram You').slice(0, 120));
+      var b = encodeURIComponent(String(text || '').slice(0, 240));
+      var u = 'http://127.0.0.1:47821/notify?title=' + t + '&text=' + b;
+      try { fetch(u, { mode: 'no-cors', cache: 'no-store' }).catch(function () {}); } catch (e) {}
+      try { if (window.parent && window.parent !== window) window.parent.postMessage({ tyNotify: { title: title, text: text } }, '*'); } catch (e) {}
+    } catch (e) {}
+  }
   function notifyDesktop(chat, text) {
     try {
       if (state.profile.settings && state.profile.settings.desktopNotify === false) return;
+      var nm = (chat && chat.name) || 'Telegram You';
+      /* Нативное Windows-уведомление приходит даже без разрешения браузера (через лаунчер). */
+      nativeNotifyWin(nm, text);
       if (typeof Notification === 'undefined' || Notification.permission !== 'granted') return;
-      var nt = new Notification((chat && chat.name) || 'Telegram You', { body: String(text || '').slice(0, 140), icon: 'assets/icon.png', tag: 'ty-' + (chat && chat.id) });
+      var nt = new Notification(nm, { body: String(text || '').slice(0, 140), icon: 'assets/icon.png', tag: 'ty-' + (chat && chat.id) });
       nt.onclick = function () { try { window.focus(); selectChat(chat.id); } catch (e) {} try { nt.close(); } catch (e) {} };
     } catch (e) {}
   }

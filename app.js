@@ -57,6 +57,70 @@
     } catch (e) { /* хранилище недоступно или переполнено — работаем в памяти */ }
   }
 
+  /* ---------- Глобальное хранилище: контакты и блокировки (общие для всех аккаунтов на этом ПК) ---------- */
+  var GLOBAL_KEY = 'telegramyou.global.v1';
+  var GLOBAL = { contacts: [], blocked: [] };
+  (function loadGlobal() {
+    try {
+      if (!store) return;
+      var raw = store.getItem(GLOBAL_KEY);
+      if (!raw) return;
+      var g = JSON.parse(raw);
+      if (g && Array.isArray(g.contacts)) GLOBAL.contacts = g.contacts.filter(function (x) { return x && x.digits; });
+      if (g && Array.isArray(g.blocked)) GLOBAL.blocked = g.blocked.filter(function (x) { return x && x.digits; });
+    } catch (e) {}
+  })();
+  function saveGlobal() { try { if (store) store.setItem(GLOBAL_KEY, JSON.stringify(GLOBAL)); } catch (e) {} }
+  function contactFind(digits) { digits = normalizePhone(digits || ''); var f = null; GLOBAL.contacts.forEach(function (x) { if (x.digits === digits) f = x; }); return f; }
+  function isContact(digits) { return !!contactFind(digits); }
+  function isBlocked(digits) { digits = normalizePhone(digits || ''); return GLOBAL.blocked.some(function (x) { return x.digits === digits; }); }
+  function addContact(rec) {
+    if (!rec) return null;
+    var d = normalizePhone(rec.digits || rec.phone || '');
+    if (!d) return null;
+    var nm = rec.name || ('+' + d);
+    var ra = rec.avatar;
+    var ava = (ra && (ra.base || ra.letter)) ? { letter: ra.letter || '', color: ra.color || 'berry', photo: '', base: !!ra.base } : makePeerAvatar(nm);
+    var entry = { digits: d, phone: '+' + d, name: nm, username: sanitizeUsername(rec.username || ''), about: rec.about || '', verified: !!rec.verified, dev: !!rec.dev, avatar: ava, addedAt: Date.now() };
+    var existing = contactFind(d);
+    if (existing) { Object.assign(existing, entry); } else { GLOBAL.contacts.push(entry); }
+    saveGlobal();
+    return entry;
+  }
+  function removeContact(digits) { digits = normalizePhone(digits || ''); GLOBAL.contacts = GLOBAL.contacts.filter(function (x) { return x.digits !== digits; }); saveGlobal(); }
+  function blockUser(digits, rec) {
+    digits = normalizePhone(digits || '');
+    if (!digits) return;
+    if (!isBlocked(digits)) {
+      var ce = contactFind(digits);
+      GLOBAL.blocked.push({ digits: digits, name: (rec && rec.name) || (ce && ce.name) || ('+' + digits), at: Date.now() });
+    }
+    removeContact(digits);
+    var chat = findOnlineChat(digits);
+    if (chat) deleteChat(chat.id);
+    saveGlobal();
+  }
+  function unblockUser(digits) { digits = normalizePhone(digits || ''); GLOBAL.blocked = GLOBAL.blocked.filter(function (x) { return x.digits !== digits; }); saveGlobal(); }
+  function deleteChat(id) {
+    var chat = getChat(id);
+    if (!chat) return;
+    closeCtxMenu();
+    ui.editingMsgId = null;
+    ui.replyTo = null;
+    delete state.chats[id];
+    state.order = state.order.filter(function (x) { return x !== id; });
+    delete state.previews[id];
+    var wasActive = state.session.selectedId === id || state.session.selectedId === 'saved' && false;
+    if (wasActive) {
+      ui.infoOpen = false;
+      renderInfo();
+    }
+    renderList();
+    if (wasActive) selectChat('saved', { keepFocus: true });
+    save();
+  }
+
+
   /* ---------- Сид-данные ---------- */
   var NOW = Date.now();
   var MIN = 60000, HOUR = 3600000, DAY = 86400000;
@@ -508,6 +572,7 @@
       var c = getChat(id);
       if (c && c.type === 'user' && c.phone) { var d = normalizePhone(c.phone); if (d && d !== me && out.indexOf(d) === -1) out.push(d); }
     });
+    GLOBAL.contacts.forEach(function (c) { if (c.digits && c.digits !== me && out.indexOf(c.digits) === -1) out.push(c.digits); });
     return out;
   }
   function fieldVisible(key, viewerDigits) {
@@ -569,7 +634,20 @@
     var kind = parts[2];
     if (kind === 'dir') {
       var dg = parts[3];
-      if (p && p.digits) NET.dir[dg] = p; else delete NET.dir[dg];
+      if (p && p.digits) {
+        NET.dir[dg] = p;
+        var ceC = contactFind(dg);
+        if (ceC) {
+          var viewerC = myDigits();
+          if (p.name) ceC.name = p.name;
+          ceC.verified = !!p.verified; ceC.dev = !!p.dev;
+          ceC.username = recVisible(p, 'username', viewerC) ? sanitizeUsername(p.username || '') : '';
+          ceC.about = recVisible(p, 'about', viewerC) ? (p.about || '') : '';
+          ceC.avatar = recVisible(p, 'avatar', viewerC) ? ((p.avatar && p.avatar.letter) ? { letter: p.avatar.letter, color: p.avatar.color || 'sky', photo: '' } : makePeerAvatar(ceC.name)) : anonAvatar();
+          saveGlobal();
+          renderList();
+        }
+      } else delete NET.dir[dg];
       if (NET.dirQuery && dg.indexOf(NET.dirQuery) === 0) renderList();
       return;
     }
@@ -609,6 +687,17 @@
     chat.about = hf.about ? '' : (rec.about || '');
     chat.avatar = hf.avatar ? anonAvatar() : ((rec.avatar && rec.avatar.letter) ? { letter: rec.avatar.letter, color: rec.avatar.color || 'sky', photo: rec.avatar.photo || '' } : makePeerAvatar(chat.name));
     if (('verified' in rec) || ('dev' in rec)) { chat.verified = !!rec.verified; chat.dev = !!rec.dev; }
+    var cDigits = normalizePhone(chat.phone || '');
+    var cEntry = cDigits ? contactFind(cDigits) : null;
+    if (cEntry) {
+      cEntry.name = chat.name;
+      cEntry.username = chat.username || '';
+      cEntry.about = chat.about || '';
+      cEntry.verified = !!chat.verified;
+      cEntry.dev = !!chat.dev;
+      cEntry.avatar = (chat.avatar && (chat.avatar.base || chat.avatar.letter)) ? { letter: chat.avatar.letter || '', color: chat.avatar.color || 'berry', photo: '', base: !!chat.avatar.base } : makePeerAvatar(chat.name);
+      saveGlobal();
+    }
   }
   function ensureOnlineChat(rec) {
     var d = normalizePhone(rec.digits || rec.phone || '');
@@ -628,6 +717,7 @@
     if (!state.profile.loggedIn) return;
     var fromDigits = normalizePhone(p.from || p.fromDigits || '');
     if (!fromDigits || fromDigits === myDigits()) return;
+    if (isBlocked(fromDigits)) return;
     var chat = ensureOnlineChat({ digits: fromDigits, phone: '+' + fromDigits, name: p.fromName, username: p.fromUsername, about: p.fromAbout || '', verified: !!p.fromVerified, dev: !!p.fromDev, hidePhone: !!p.fromHidePhone, hideUsername: !!p.fromHideUsername, hideAvatar: !!p.fromHideAvatar, hideAbout: !!p.fromHideAbout });
     if (!chat) return;
     chat.online = true; chat.status = 'в сети';
@@ -662,6 +752,7 @@
     if (!NET.connected || !NET.client) { m.failed = true; return; }
     var to = normalizePhone(chat.phone);
     if (!to) return;
+    if (isBlocked(to)) { m.failed = true; toast('Пользователь заблокирован — сообщение не отправлено'); return; }
     var netId = 'n' + Date.now().toString(36) + Math.random().toString(36).slice(2, 8);
     m.netId = netId; m.online = true; m.failed = false;
     var SP = state.profile;
@@ -673,12 +764,21 @@
     var d = normalizePhone(rec.digits || rec.phone || '');
     if (!d) return;
     if (d === myDigits()) { toast('Это ваш собственный номер'); return; }
+    if (isBlocked(d)) { toast('Пользователь заблокирован. Разблокировать можно в «Настройки → Конфиденциальность».'); return; }
     var chat = ensureOnlineChat(rec);
     $('#searchInput').value = '';
     subscribeDir('');
     renderList();
     selectChat(chat.id);
     save();
+  }
+  function openContactChat(digits) {
+    digits = normalizePhone(digits || '');
+    var c = contactFind(digits);
+    if (!c) return;
+    if (isBlocked(digits)) { toast('Пользователь заблокирован'); return; }
+    var chat = ensureOnlineChat({ digits: digits, phone: '+' + digits, name: c.name, username: c.username || '', about: c.about || '', verified: c.verified, dev: c.dev, avatar: c.avatar || makePeerAvatar(c.name), hidePhone: false, hideUsername: !c.username, hideAvatar: !!(c.avatar && c.avatar.base), hideAbout: !c.about });
+    selectChat(chat.id);
   }
   function phoneQueryDigits(raw) {
     var t = String(raw || '').trim();
@@ -759,7 +859,7 @@
     if (phoneQuery) {
       var selfD = myDigits();
       var recs = [];
-      Object.keys(NET.dir).forEach(function (dg) { var r = NET.dir[dg]; if (r && r.digits && r.digits.indexOf(phoneQuery) === 0 && dg !== selfD) recs.push(r); });
+      Object.keys(NET.dir).forEach(function (dg) { var r = NET.dir[dg]; if (r && r.digits && r.digits.indexOf(phoneQuery) === 0 && dg !== selfD && !isBlocked(dg)) recs.push(r); });
       var phHtml = '<div class="pub-sec-title">Поиск по номеру телефона</div>';
       if (recs.length) {
         phHtml += recs.slice(0, 8).map(function (r, i) {
@@ -774,11 +874,26 @@
       }
       pubHtml = phHtml + pubHtml;
     }
-    if (!visible && !pubHtml) {
+    var contactsHtml = '';
+    if (!query && folder === 'all' && state.profile.loggedIn && GLOBAL.contacts.length) {
+      var haveChat = {};
+      state.order.forEach(function (id) { var c = getChat(id); if (c && c.type === 'user' && c.phone) haveChat[normalizePhone(c.phone)] = true; });
+      var listC = GLOBAL.contacts.filter(function (c) { return c.digits && !haveChat[c.digits] && !isBlocked(c.digits); });
+      if (listC.length) {
+        contactsHtml = '<div class="pub-sec-title">Контакты</div>' + listC.map(function (c, i) {
+          return '<button class="chat-item contact-item" data-contact="' + esc(c.digits) + '" style="--i:' + i + '">' +
+            avatarHtml({ avatar: c.avatar || makePeerAvatar(c.name), type: 'user', online: false }, 'ci-avatar') +
+            '<span class="ci-main"><span class="ci-top"><span class="ci-name">' + esc(c.name) + nameBadgesHtml(c) + '</span></span>' +
+            '<span class="ci-bottom"><span class="ci-preview">' + (c.username ? '@' + esc(c.username) + ' · ' : '') + '+' + esc(c.digits) + ' · нажмите, чтобы написать</span></span></span>' +
+            '<span class="ci-col"><span class="ci-time"></span><span class="ci-flags"><span class="pub-type">контакт</span></span></span></button>';
+        }).join('');
+      }
+    }
+    if (!visible && !pubHtml && !contactsHtml) {
       html = '<div style="padding:26px 14px;text-align:center;color:var(--plum-2);font-size:13.5px;line-height:1.5">' +
         (query ? 'Ничего не найдено. Попробуйте другой запрос.' : 'В этой папке пока пусто.') + '</div>';
     }
-    html += pubHtml;
+    html += contactsHtml + pubHtml;
     var prevScroll = listEl.scrollTop;
     listEl.classList.toggle('no-anim', !animate);
     listEl.innerHTML = html;
@@ -1841,7 +1956,8 @@
         settingsSel(S, 'visUsername', '@username', [['all', 'Все'], ['contacts', 'Только контакты'], ['nobody', 'Никто']], 'setVisUsername') +
         settingsSel(S, 'visAvatar', 'Аватарка', [['all', 'Все'], ['contacts', 'Только контакты'], ['nobody', 'Никто']], 'setVisAvatar') +
         settingsSel(S, 'visAbout', 'Описание «О себе»', [['all', 'Все'], ['contacts', 'Только контакты'], ['nobody', 'Никто']], 'setVisAbout') +
-        '<p class="set-note">«Только контакты» — данные видят те, с кем у вас уже есть личный чат в Telegram You; остальные увидят «скрыто», а вместо аватарки — базовую картинку. «Никто» — скрыто от всех. Самому себе данные всегда видны. Номер по-прежнему используется для входа и для того, чтобы вас могли найти по номеру.</p></div>';
+        '<p class="set-note">«Только контакты» — данные видят те, с кем у вас уже есть личный чат в Telegram You или кто добавлен в контакты; остальные увидят «скрыто», а вместо аватарки — базовую картинку. «Никто» — скрыто от всех. Самому себе данные всегда видны. Номер по-прежнему используется для входа и для того, чтобы вас могли найти по номеру.</p></div>' +
+        '<div class="set-card"><h4>Заблокированные</h4>' + (GLOBAL.blocked.length ? GLOBAL.blocked.map(function (b) { return '<div class="set-row"><span class="set-label">' + esc(b.name || ('+' + b.digits)) + ' <span class="sub">+' + esc(b.digits) + '</span></span><button type="button" class="btn ghost sm" data-unblock="' + esc(b.digits) + '">Разблокировать</button></div>'; }).join('') : '<p class="set-note" style="margin:0">Никого нет. Заблокировать человека можно в его профиле (кнопка «Заблокировать»).</p>') + '</div>';
     }
     if (page === 'security') {
       return '<div class="set-card"><h4>Безопасность</h4>' +
@@ -1871,7 +1987,7 @@
     if (page === 'about') {
       return '<div class="set-card"><h4>О программе</h4>' +
         '<div class="info-row"><span>Приложение</span><span>Telegram You</span></div>' +
-        '<div class="info-row"><span>Версия</span><span>1.2</span></div>' +
+        '<div class="info-row"><span>Версия</span><span>1.3</span></div>' +
         '<div class="info-row"><span>Режим</span><span id="aboutNetMode">' + onlineModeLabel() + '</span></div>' +
         '<div class="info-row"><span>Погода</span><span>Open-Meteo</span></div>' +
         '<p class="set-note" style="margin-top:8px">Онлайн-мессенджер в стиле Material 3 Expressive. Работает только через интернет: сообщения, поиск людей по номеру телефона и прогноз погоды идут в реальном времени.</p></div>';
@@ -1933,6 +2049,8 @@
     var view = $('#settingsView');
     if (!view) return;
     view.addEventListener('click', function (e) {
+      var ub = e.target.closest('[data-unblock]');
+      if (ub) { unblockUser(ub.getAttribute('data-unblock')); renderSettingsPage('privacy', 'left'); toast('Пользователь разблокирован'); return; }
       var link = e.target.closest('[data-set-page]');
       if (link) { settingsNavigate(link.getAttribute('data-set-page')); return; }
       if (e.target.closest('#settingsBack')) { settingsNavigate('main'); return; }
@@ -2056,7 +2174,7 @@
     var c = getChat(target);
     if (c) {
       var hf = c.hideFlags || {};
-      return { chatId: c.id, name: c.name, username: hf.username ? '' : (c.username || ''), usernameHidden: !!hf.username, about: hf.about ? '' : (c.about || ''), aboutHidden: !!hf.about, phone: hf.phone ? '' : (c.phone || ''), phoneHidden: !!hf.phone, status: c.status || '', type: c.type, online: !!c.online, avatar: c.avatar, verified: !!c.verified, dev: !!c.dev, isMember: false };
+      return { chatId: c.id, digits: normalizePhone(c.phone || ''), name: c.name, username: hf.username ? '' : (c.username || ''), usernameHidden: !!hf.username, about: hf.about ? '' : (c.about || ''), aboutHidden: !!hf.about, phone: hf.phone ? '' : (c.phone || ''), phoneHidden: !!hf.phone, status: c.status || '', type: c.type, online: !!c.online, avatar: c.avatar, verified: !!c.verified, dev: !!c.dev, isMember: false };
     }
     var name = String(target || '');
     var found = state.order.map(getChat).filter(function (x) { return x.type === 'user' && x.name.toLowerCase() === name.toLowerCase(); })[0];
@@ -2084,12 +2202,24 @@
       }
     });
     var avatar = p.chatId ? avatarHtml({ avatar: p.avatar, type: p.type, online: p.online }, 'avatar-96 prof-avatar') : avatarHtml({ avatar: p.avatar, type: p.type, online: p.online }, 'avatar-96 prof-avatar');
+    var pDigits = p.type === 'user' ? normalizePhone(p.digits || p.phone || (p.chatId && p.chatId.indexOf('ol_') === 0 ? p.chatId.slice(3) : '')) : '';
+    var inContacts = pDigits ? isContact(pDigits) : false;
+    var blockedNow = pDigits ? isBlocked(pDigits) : false;
     var actions = '';
     if (p.type === 'user' && p.chatId) {
       actions += '<button type="button" class="btn sm" id="profWrite">Написать сообщение</button>';
-      if (p.chatId) actions += '<button type="button" class="btn sm green" id="profCall">Аудиозвонок</button>';
+      actions += '<button type="button" class="btn sm green" id="profCall">Аудиозвонок</button>';
     } else if (p.type === 'group' || p.type === 'channel' || p.type === 'bot') {
       actions += '<button type="button" class="btn sm" id="profOpen">' + (p.chatId ? 'Открыть чат' : 'Открыть') + '</button>';
+    }
+    if (p.type === 'user' && pDigits) {
+      if (blockedNow) {
+        actions += '<button type="button" class="btn sm ghost" id="profUnblock">Разблокировать</button>';
+      } else {
+        actions += inContacts ? '<button type="button" class="btn sm ghost" id="profContactOff">Убрать из контактов</button>' : '<button type="button" class="btn sm green" id="profContactAdd">Добавить в контакты</button>';
+        actions += '<button type="button" class="btn sm danger ghost" id="profBlock">Заблокировать</button>';
+      }
+      if (p.chatId) actions += '<button type="button" class="btn sm danger ghost" id="profDelete">Удалить чат</button>';
     }
     if (p.username) actions += '<button type="button" class="btn ghost sm" id="profCopy">@' + esc(p.username) + '</button>';
     var html = '<div class="prof-view">' +
@@ -2104,6 +2234,8 @@
       '</div>' +
       '<div class="set-card prof-card"><h4>Информация</h4>' +
         '<div class="info-row"><span>Тип аккаунта</span><span>' + typeLabel + '</span></div>' +
+        (p.type === 'user' && pDigits ? '<div class="info-row"><span>В контактах</span><span>' + (inContacts ? 'да' : 'нет') + '</span></div>' : '') +
+        (blockedNow ? '<div class="info-row"><span>Блокировка</span><span>заблокирован</span></div>' : '') +
         (p.username ? '<div class="info-row"><span>Имя пользователя</span><span>@' + esc(p.username) + '</span></div>' : (p.usernameHidden ? '<div class="info-row"><span>Имя пользователя</span><span>скрыт</span></div>' : '')) +
         (p.type === 'user' ? '<div class="info-row"><span>Телефон</span><span>' + (p.phoneHidden ? 'скрыт' : (p.phone ? esc(p.phone) : '—')) + '</span></div>' : '') +
         (p.status ? '<div class="info-row"><span>Статус</span><span>' + esc(p.status) + '</span></div>' : '') +
@@ -2137,6 +2269,43 @@
       var txt = '@' + p.username;
       try { if (navigator.clipboard && navigator.clipboard.writeText) navigator.clipboard.writeText(txt); } catch (e) {}
       toast(txt + ' скопирован');
+    });
+    var addCBtn = $('#profContactAdd');
+    if (addCBtn) addCBtn.addEventListener('click', function () {
+      addContact({ digits: pDigits, name: p.name, username: p.username, about: p.about, verified: p.verified, dev: p.dev, avatar: p.avatar });
+      publishDir();
+      renderList();
+      closeModal();
+      toast(p.name + ' добавлен в контакты');
+    });
+    var offCBtn = $('#profContactOff');
+    if (offCBtn) offCBtn.addEventListener('click', function () {
+      removeContact(pDigits);
+      publishDir();
+      renderList();
+      closeModal();
+      toast(p.name + ' удалён из контактов');
+    });
+    var blockBtn = $('#profBlock');
+    if (blockBtn) blockBtn.addEventListener('click', function () {
+      if (!window.confirm('Заблокировать ' + p.name + '? Чат с ним будет удалён, сообщения от него перестанут приходить.')) return;
+      blockUser(pDigits, { name: p.name });
+      closeModal();
+      toast(p.name + ' заблокирован');
+    });
+    var unblockBtn = $('#profUnblock');
+    if (unblockBtn) unblockBtn.addEventListener('click', function () {
+      unblockUser(pDigits);
+      closeModal();
+      renderList();
+      toast(p.name + ' разблокирован');
+    });
+    var delBtn = $('#profDelete');
+    if (delBtn) delBtn.addEventListener('click', function () {
+      if (!window.confirm('Удалить чат с ' + p.name + '? История переписки будет удалена.' + (inContacts ? ' Контакт останется в списке.' : ''))) return;
+      closeModal();
+      deleteChat(p.chatId);
+      toast('Чат удалён');
     });
     Array.prototype.forEach.call(document.querySelectorAll('.prof-group[data-open-chat]'), function (b) {
       b.addEventListener('click', function () { closeModal(); selectChat(b.getAttribute('data-open-chat')); });
@@ -2651,6 +2820,8 @@
   function bind() {
     bindSettingsTab();
     listEl.addEventListener('click', function (e) {
+      var cbtn = e.target.closest('.contact-item[data-contact]');
+      if (cbtn) { openContactChat(cbtn.getAttribute('data-contact')); return; }
       var ph = e.target.closest('.pub-item[data-phone]');
       if (ph) { var rec = NET.dir[ph.getAttribute('data-phone')]; if (rec) openPhoneChat(rec); return; }
       var pub = e.target.closest('.pub-item');

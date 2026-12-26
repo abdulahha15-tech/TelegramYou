@@ -15,6 +15,7 @@
 - **Search by phone number.** Type a number in the search box — the app looks it up in the online directory and opens a chat.
 - **Profile badges.** Verified check mark and a developer `</>` sign next to your name. "About me" field (up to 200 characters).
 - **Privacy.** Choose who sees your phone number, @username, avatar and "About me": "Everyone", "Contacts only" (people you already have a personal chat with) or "Nobody". Hidden items show as "hidden", and a hidden avatar is replaced with a neutral person silhouette (no question mark). You always see your own data.
+- **Contacts, blocking and chat removal.** In a person's profile (click their name/avatar in the chat header) there are "Add to contacts", "Block" and "Delete chat" buttons. Contacts are stored on the device permanently and separately from the account: a **"Contacts"** section appears in the chat list so you can message someone in one click without typing their number — and the list survives signing in to a new account. Blocked users cannot message you (their messages are dropped) and are hidden from phone search; unblock them in Settings → Privacy → Blocked.
 - **Groups and channels** (local).
 - **Filter tabs** "All · New · Groups" in the Material 3 Expressive style.
 - **Weather & buses tab** — 16 cities, all 7 districts and 143 streets of Krasnoyarsk, Open-Meteo forecast for the selected street and bus schedules.

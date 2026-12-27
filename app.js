@@ -1279,7 +1279,17 @@
     if (m.type === 'photo') { payload.caption = m.caption || ''; payload.file = m.file || ''; }
     else if (m.type === 'file') { payload.file = m.file || ''; payload.size = m.size || 0; payload.caption = m.caption || ''; }
     else if (m.type === 'voice') { payload.file = m.file || ''; payload.dur = m.dur || 0; payload.size = m.size || 0; }
-    try { NET.client.publish(NET_NS + 'in/' + to + '/' + netId, JSON.stringify(payload), { retain: true, qos: 0 }); } catch (e) { m.failed = true; }
+    var msgJson = JSON.stringify(payload);
+    try {
+      NET.client.publish(NET_NS + 'in/' + to + '/' + netId, msgJson, { retain: true, qos: 0 }, function (err) {
+        if (err) {
+          m.failed = true;
+          try { console.error('[msg] publish failed:', err && err.message, 'size=' + msgJson.length); } catch (e) {}
+          toast('Сообщение не отправилось' + (m.type === 'photo' ? ' — фото слишком большое для сети' : '') + ' — проверьте интернет');
+          try { renderList(); if (isActive(chat.id)) renderMessages(); } catch (e) {}
+        }
+      });
+    } catch (e) { m.failed = true; }
   }
   /* «Избранное» синхронизируется между устройствами одного аккаунта: заметка уходит в собственный inbox и приходит на другие устройства. */
   function sendSelfNote(m) {
@@ -1292,7 +1302,15 @@
     if (m.type === 'photo') { payload.caption = m.caption || ''; payload.file = m.file || ''; }
     else if (m.type === 'file') { payload.file = m.file || ''; payload.size = m.size || 0; payload.caption = m.caption || ''; }
     else if (m.type === 'voice') { payload.file = m.file || ''; payload.dur = m.dur || 0; payload.size = m.size || 0; }
-    try { NET.client.publish(NET_NS + 'in/' + my + '/' + netId, JSON.stringify(payload), { retain: true, qos: 0 }); } catch (e) {}
+    var noteJson = JSON.stringify(payload);
+    try {
+      NET.client.publish(NET_NS + 'in/' + my + '/' + netId, noteJson, { retain: true, qos: 0 }, function (err) {
+        if (err) {
+          try { console.error('[note] publish failed:', err && err.message, 'size=' + noteJson.length); } catch (e) {}
+          toast('Заметка не отправилась на другие устройства' + (m.type === 'photo' ? ' — фото слишком большое для сети' : ''));
+        }
+      });
+    } catch (e) {}
   }
   function receiveSelfNote(p) {
     var saved = getChat('saved');
@@ -1639,7 +1657,8 @@
       }
     }
     if (m.type === 'photo') {
-      html += '<div class="b-photo"><img src="' + esc(m.file) + '" alt="Фото" loading="lazy"></div>';
+      if (m.file) html += '<div class="b-photo"><img src="' + esc(m.file) + '" alt="Фото" loading="lazy"></div>';
+      else html += '<div class="b-photo-missing">Фото не передалось на это устройство — файл не дошёл с другого устройства</div>';
       if (m.caption) html += '<div class="b-text">' + fmtText(m.caption) + '</div>';
     } else if (m.type === 'file') {
       var ext = (m.file || '').split('.').pop().toUpperCase().slice(0, 4) || 'FILE';
@@ -2262,12 +2281,41 @@
     var th = $('#attachThumb'); if (th) th.innerHTML = '';
     var inp = $('#msgInput'); if (inp) inp.setAttribute('placeholder', 'Сообщение…');
   }
+  /* Предел размера data-URL фото для отправки по сети: публичные MQTT-брокеры режут сообщения больше ~256 КБ,
+     поэтому подгоняем сжатие так, чтобы JSON-сообщение с фото доходило и до телефона. */
+  var MAX_NET_PHOTO = 170000;
+  function compressPhotoForNet(img, raw) {
+    try {
+      var w0 = img.naturalWidth || img.width, h0 = img.naturalHeight || img.height;
+      if (!w0 || !h0) return raw;
+      var c = document.createElement('canvas'), g = c.getContext('2d');
+      if (!g) return raw;
+      var base = Math.min(1, 1600 / Math.max(w0, h0));
+      var scales = [1, 0.8, 0.64, 0.5, 0.4, 0.32, 0.26, 0.2];
+      var quals = [0.82, 0.7, 0.58, 0.46];
+      var smallest = '';
+      for (var si = 0; si < scales.length; si++) {
+        var k = base * scales[si];
+        var cw = Math.max(1, Math.round(w0 * k)), chh = Math.max(1, Math.round(h0 * k));
+        c.width = cw; c.height = chh;
+        g.fillStyle = '#ffffff'; g.fillRect(0, 0, cw, chh);
+        g.drawImage(img, 0, 0, cw, chh);
+        for (var qi = 0; qi < quals.length; qi++) {
+          var d = c.toDataURL('image/jpeg', quals[qi]);
+          if (!smallest || d.length < smallest.length) smallest = d;
+          if (d.length <= MAX_NET_PHOTO) return d;
+        }
+      }
+      return smallest || raw;
+    } catch (e) { return raw; }
+  }
   function setPendingAttach(file) {
     var chat = activeChat();
     if (!chat || !file) return;
     if (file.size > 8 * 1024 * 1024) { toast('Файл слишком большой: максимум 8 МБ'); return; }
     var isImage = /^image\/(png|jpe?g|gif|webp|svg\+xml)$/.test(file.type);
     var show = function (dataUrl) {
+      if (dataUrl && String(dataUrl).length > MAX_NET_PHOTO) toast('Фото большое — сжали для отправки на телефон');
       pendingAttach = { kind: isImage ? 'photo' : 'file', name: file.name || 'photo', size: file.size || 0, dataUrl: dataUrl || '' };
       var bar = $('#attachBar'), th = $('#attachThumb'), nm = $('#attachName'), sb = $('#attachSub');
       if (th) th.innerHTML = isImage ? '<img src="' + dataUrl + '" alt="">' : '<span>' + esc((String(file.name || 'FILE').split('.').pop() || 'FILE').toUpperCase().slice(0, 4)) + '</span>';
@@ -2281,22 +2329,15 @@
       var r = new FileReader();
       r.onload = function () {
         var raw = r.result;
-        /* Фото с телефона могут быть по 3–8 МБ: уменьшаем до 1600 px и сжимаем в JPEG,
-           чтобы вложение дошло по сети и не раздувало хранилище. Маленькие картинки оставляем как есть. */
+        /* Фото с телефона могут быть по 3–8 МБ: уменьшаем до 1600 px, сжимаем в JPEG и подгоняем под лимит сети,
+           чтобы вложение дошло до других устройств и не раздувало хранилище. Маленькие картинки оставляем как есть. */
         try {
           var img = new Image();
           img.onload = function () {
             try {
-              var maxSide = 1600, w = img.naturalWidth || img.width, h = img.naturalHeight || img.height;
-              if (!w || !h) { show(raw); return; }
-              var k = Math.min(1, maxSide / Math.max(w, h));
-              var cw = Math.max(1, Math.round(w * k)), chh = Math.max(1, Math.round(h * k));
-              var c = document.createElement('canvas'); c.width = cw; c.height = chh;
-              var g = c.getContext('2d');
-              g.fillStyle = '#ffffff'; g.fillRect(0, 0, cw, chh);
-              g.drawImage(img, 0, 0, cw, chh);
-              var out = c.toDataURL('image/jpeg', 0.82);
-              show(out && out.length < String(raw).length ? out : raw);
+              var out = compressPhotoForNet(img, raw);
+              if (String(raw).length <= MAX_NET_PHOTO && String(raw).length <= String(out).length) out = raw;
+              show(out);
             } catch (e) { show(raw); }
           };
           img.onerror = function () { show(raw); };
@@ -2531,8 +2572,17 @@
   }
 
   /* ---------- Звонки (онлайн, WebRTC-голос через MQTT-сигналинг) ---------- */
-  var callState = { active: false, dir: '', chatId: null, started: 0, timer: null, raf: null, ringTimer: null, ringCtx: null, ringGain: null, pc: null, local: null, remote: null, audio: null, peer: '', to: '', callId: '', pendingCandidates: [], mute: false, speaker: false, connected: false, ended: false, callEventId: '', ntObj: null, peerOffline: false };
-  var CALL_ICE = [{ urls: 'stun:stun.l.google.com:19302' }, { urls: 'stun:stun1.l.google.com:19302' }];
+  var callState = { active: false, dir: '', chatId: null, started: 0, timer: null, raf: null, ringTimer: null, ringCtx: null, ringGain: null, pc: null, local: null, remote: null, remoteStream: null, audio: null, peer: '', to: '', callId: '', pendingCandidates: [], mute: false, speaker: false, connected: false, ended: false, callEventId: '', ntObj: null, peerOffline: false, micError: '' };
+  var CALL_ICE = [
+    { urls: 'stun:stun.l.google.com:19302' },
+    { urls: 'stun:stun1.l.google.com:19302' },
+    { urls: 'stun:stun.cloudflare.com:3478' },
+    { urls: 'stun:relay1.expressturn.com:3478' }
+  ];
+  function setCallNote(text) {
+    var n = $('#callNote');
+    if (n && callState.active) n.textContent = text || '';
+  }
 
   function stopRingTone() {
     if (callState.ringTimer) { clearInterval(callState.ringTimer); callState.ringTimer = null; }
@@ -2590,6 +2640,16 @@
     if (note) note.textContent = incoming ? 'Входящий звонок — нажмите «Принять», чтобы ответить' : (isCaller ? 'Вызываем… Если собеседник не в сети, он получит уведомление о звонке, как только откроет Telegram You.' : 'Соединение…');
     $('#call').classList.toggle('incoming', !!incoming);
   }
+  function playRemoteAudio() {
+    if (!callState.audio) return;
+    try {
+      var pr = callState.audio.play();
+      if (pr && pr.catch) pr.catch(function () {
+        /* Автовоспроизведение заблокировано (чаще всего на Android WebView): включаем звук по нажатию на экран звонка. */
+        setCallNote('Звук выключен системой — нажмите на экран звонка, чтобы включить');
+      });
+    } catch (e) {}
+  }
   function makePeerConnection(peerDigits) {
     if (typeof RTCPeerConnection === 'undefined') return null;
     if (callState.pc) { try { callState.pc.close(); } catch (e) {} }
@@ -2597,32 +2657,78 @@
     callState.pc = pc;
     pc.onicecandidate = function (ev) { if (ev.candidate) callSignal('candidate', { candidate: ev.candidate.toJSON ? ev.candidate.toJSON() : ev.candidate }); };
     pc.ontrack = function (ev) {
-      var stream = ev.streams && ev.streams[0];
+      var stream = (ev.streams && ev.streams[0]) || null;
+      if (!stream) {
+        if (!callState.remoteStream) { try { callState.remoteStream = new MediaStream(); } catch (e) { callState.remoteStream = null; } }
+        if (callState.remoteStream) { try { callState.remoteStream.addTrack(ev.track); } catch (e) {} }
+        stream = callState.remoteStream;
+      } else {
+        callState.remoteStream = stream;
+      }
       if (!stream) return;
-      if (!callState.audio) { callState.audio = new Audio(); callState.audio.autoplay = true; }
-      callState.audio.srcObject = stream;
+      if (!callState.audio) {
+        var a = new Audio();
+        a.autoplay = true;
+        try { a.playsInline = true; a.setAttribute('playsinline', ''); a.setAttribute('webkit-playsinline', ''); } catch (e) {}
+        a.style.display = 'none';
+        /* Элемент держим в DOM: часть мобильных WebView иначе не проигрывает поток. */
+        try { document.body.appendChild(a); } catch (e) {}
+        callState.audio = a;
+      }
+      try { callState.audio.srcObject = stream; } catch (e) {}
       callState.audio.muted = false;
-      try { var pr = callState.audio.play(); if (pr && pr.catch) pr.catch(function () {}); } catch (e) {}
+      callState.audio.volume = callState.speaker ? 1 : 0.75;
+      playRemoteAudio();
     };
     pc.onconnectionstatechange = function () {
       var st = pc.connectionState || pc.iceConnectionState;
-      if (st === 'connected' || st === 'completed') { callState.connected = true; if (callState.active) { $('#callStatus').textContent = '00:00'; callState.started = callState.started || Date.now(); } }
-      else if (st === 'failed') { toast('Не удалось установить голосовое соединение'); }
+      if (st === 'connected' || st === 'completed') {
+        callState.connected = true;
+        if (callState.active) {
+          callState.started = callState.started || Date.now();
+          $('#callStatus').textContent = fmtDur(Math.floor((Date.now() - callState.started) / 1000));
+          if (callState.dir === 'out') {
+            setCallNote(callState.micError ? 'Соединение есть, но микрофон недоступен: ' + callState.micError + '. Собеседник вас не слышит.' : (callState.local ? 'Голосовое соединение установлено' : 'Собеседник вас не слышит — микрофон не захвачен'));
+          } else {
+            setCallNote(callState.micError ? 'Микрофон недоступен: ' + callState.micError + '. Вас не слышно.' : (callState.local ? 'Голосовое соединение установлено' : 'Вас не слышно — микрофон не захвачен'));
+          }
+          playRemoteAudio();
+        }
+      } else if (st === 'connecting') {
+        if (callState.active && callState.connected) setCallNote('Восстанавливаем голосовое соединение…');
+      } else if (st === 'disconnected') {
+        if (callState.active) setCallNote('Связь прервалась — пытаемся восстановить…');
+      } else if (st === 'failed') {
+        try { if (callState.dir === 'out' && pc.restartIce) pc.restartIce(); } catch (e) {}
+        toast('Не удалось установить голосовое соединение');
+        if (callState.active) setCallNote('Не удалось установить голосовое соединение — проверьте интернет у обоих участников');
+      }
     };
     return pc;
   }
   function attachLocalAudio() {
     if (!callState.pc) return Promise.resolve();
     if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
+      callState.micError = 'нет доступа к микрофону в этом окружении';
       toast('Микрофон недоступен в этом окружении — звонок без звука');
+      setCallNote('Микрофон недоступен — собеседник вас не слышит');
+      return Promise.resolve();
+    }
+    if (callState.local) {
+      /* Микрофон уже захвачен (например, после повторного создания соединения) — переиспользуем дорожки. */
+      try { callState.local.getTracks().forEach(function (tr) { if (tr.readyState === 'live') callState.pc.addTrack(tr, callState.local); }); } catch (e) {}
       return Promise.resolve();
     }
     return navigator.mediaDevices.getUserMedia({ audio: true }).then(function (stream) {
       callState.local = stream;
+      callState.micError = '';
       stream.getTracks().forEach(function (tr) { callState.pc.addTrack(tr, stream); });
+      if (callState.connected) setCallNote('Голосовое соединение установлено');
     }).catch(function (err) {
       try { console.error('[mic] call getUserMedia failed:', err && err.name, err && err.message); } catch (e) {}
-      toast(micErrorText(err) + ' — звонок без звука');
+      callState.micError = micErrorText(err);
+      toast(callState.micError + ' — звонок без звука');
+      setCallNote('Микрофон недоступен: ' + callState.micError + '. Собеседник вас не слышит.');
     });
   }
     function callSignal(action, extra, retain) {
@@ -2749,8 +2855,8 @@
         callSignal('decline');
         stopRingTone();
         toast('Пропущенный звонок');
-        finishCall('', null);
         if (chat) { chat.unread = (chat.unread || 0) + 1; renderList(); save(); }
+        finishCall('Пропущенный звонок', 'Пропущенный звонок');
       }
     }, 45000);
   }
@@ -2776,14 +2882,22 @@
   }
   function endCall() {
     if (!callState.active) return;
+    var wasIn = callState.dir === 'in';
+    var durSec = callState.connected && callState.started ? Math.floor((Date.now() - callState.started) / 1000) : 0;
     if (callState.dir === 'out' && !callState.connected) clearRetainedCallEvent();
-    callSignal(callState.dir === 'in' && !callState.connected ? 'decline' : 'end');
+    callSignal(wasIn && !callState.connected ? 'decline' : 'end', callState.connected ? { dur: durSec } : null);
     stopRingTone();
-    finishCall(callState.connected ? 'Звонок завершён · ' + fmtDur(Math.floor((Date.now() - callState.started) / 1000)) : 'Звонок отменён', null);
-    toast('Звонок завершён');
+    /* Отметка в чате одна и та же по смыслу для обоих участников: завершён (со временем), отклонён или отменён. */
+    var label;
+    if (callState.connected) label = 'Звонок завершён · ' + fmtDur(durSec);
+    else if (wasIn) label = 'Звонок отклонён';
+    else label = 'Звонок отменён';
+    finishCall(label, label);
+    toast(label);
   }
   function finishCall(statusText, logText) {
     var wasDir = callState.dir;
+    if (wasDir === 'out') clearRetainedCallEvent();
     if (callState.answerTimer) { clearTimeout(callState.answerTimer); callState.answerTimer = null; }
     if (callState.timer) { clearInterval(callState.timer); callState.timer = null; }
     if (callState.raf) { cancelAnimationFrame(callState.raf); callState.raf = null; }
@@ -2791,7 +2905,9 @@
     stopRingTone();
     if (callState.pc) { try { callState.pc.close(); } catch (e) {} callState.pc = null; }
     if (callState.local) { try { callState.local.getTracks().forEach(function (t) { t.stop(); }); } catch (e) {} callState.local = null; }
-    if (callState.audio) { try { callState.audio.pause(); callState.audio.srcObject = null; } catch (e) {} callState.audio = null; }
+    if (callState.audio) { try { callState.audio.pause(); callState.audio.srcObject = null; callState.audio.remove(); } catch (e) {} callState.audio = null; }
+    callState.remoteStream = null;
+    callState.micError = '';
     var chat = getChat(callState.chatId);
     callState.callEventId = ''; callState.peerOffline = false;
     callState.active = false; callState.connected = false; callState.dir = ''; callState.callId = ''; callState.pendingCandidates = [];
@@ -2855,19 +2971,26 @@
     }
     if (action === 'decline') {
       if (callState.dir === 'out') { stopRingTone(); toast('Собеседник отклонил звонок'); finishCall('Звонок отклонён', 'Звонок отклонён'); }
+      else { stopRingTone(); finishCall('Звонок отклонён', 'Звонок отклонён'); }
       return;
     }
     if (action === 'end') {
       stopRingTone();
-      var wasIn = callState.dir === 'in';
-      toast('Звонок завершён');
-      finishCall('end', wasIn ? 'Входящий звонок завершён' : 'Звонок завершён');
+      var wasConnected = callState.connected;
+      var sec = callState.started ? Math.floor((Date.now() - callState.started) / 1000) : 0;
+      if (typeof p.dur === 'number' && p.dur >= 0) sec = p.dur;
+      var lbl = wasConnected ? 'Звонок завершён · ' + fmtDur(sec) : 'Звонок отменён';
+      toast(lbl);
+      finishCall('end', lbl);
       return;
     }
     if (action === 'sdp' && p.sdp && callState.pc) {
       try {
         if (p.sdp.type === 'offer') {
           callState.pc.setRemoteDescription(new RTCSessionDescription(p.sdp)).then(function () {
+            /* Кандидаты звонящего могли прийти раньше offer — применяем их сразу после установки удалённого описания. */
+            (callState.pendingCandidates || []).forEach(function (c) { try { callState.pc.addIceCandidate(new RTCIceCandidate(c)); } catch (e) {} });
+            callState.pendingCandidates = [];
             return callState.pc.createAnswer();
           }).then(function (ans) { return callState.pc.setLocalDescription(ans); }).then(function () {
             callSignal('sdp', { sdp: { type: callState.pc.localDescription.type, sdp: callState.pc.localDescription.sdp } });
@@ -2919,6 +3042,15 @@
     }, 30);
   }
   function closeModal() { modal.hidden = true; $('#modalBody').innerHTML = ''; }
+  /* Просмотр фото на весь экран (по нажатию на фото в чате). */
+  function openPhotoView(m) {
+    if (!m || !m.file) return;
+    openModal('<div class="photo-view"><img src="' + esc(m.file) + '" alt="Фото">' +
+      (m.caption ? '<div class="photo-caption">' + fmtText(m.caption) + '</div>' : '') +
+      '<div class="photo-view-hint">Нажмите на фото, чтобы скачать</div></div>', 'wide');
+    var imgEl = $('#modalBody .photo-view img');
+    if (imgEl) imgEl.addEventListener('click', function (ev) { ev.stopPropagation(); downloadFile(m); });
+  }
 
   var newChatState = { type: 'group' };
   function usernameOwner(uname) {
@@ -3116,7 +3248,7 @@
     if (page === 'about') {
       return '<div class="set-card"><h4>О программе</h4>' +
         '<div class="info-row"><span>Приложение</span><span>Telegram You</span></div>' +
-        '<div class="info-row"><span>Версия</span><span>2.10</span></div>' +
+        '<div class="info-row"><span>Версия</span><span>2.11</span></div>' +
         '<div class="info-row"><span>Режим</span><span id="aboutNetMode">' + onlineModeLabel() + '</span></div>' +
         '<div class="info-row"><span>Погода</span><span>Open-Meteo</span></div>' +
         '<p class="set-note" style="margin-top:8px">Онлайн-мессенджер в стиле Material 3 Expressive. Работает только через интернет: сообщения, поиск людей по номеру телефона и прогноз погоды идут в реальном времени.</p></div>';
@@ -4456,7 +4588,16 @@
       if (reactBtn) { toggleReaction(activeChat(), reactBtn.getAttribute('data-react-msg'), reactBtn.getAttribute('data-emoji')); return; }
       var voice = e.target.closest('[data-voice]');
       if (voice) { playVoice(voice.getAttribute('data-voice')); return; }
-      var fileBox = e.target.closest('.b-file, .b-photo');
+      var photoBox = e.target.closest('.b-photo');
+      if (photoBox) {
+        var pNode = photoBox.closest('.msg');
+        var pChat = activeChat();
+        if (pNode && pChat) {
+          var pm = pChat.messages.filter(function (x) { return x.id === pNode.getAttribute('data-msg'); })[0];
+          if (pm && pm.file) { openPhotoView(pm); return; }
+        }
+      }
+      var fileBox = e.target.closest('.b-file');
       if (fileBox) {
         var msgNode = fileBox.closest('.msg');
         var chat = activeChat();
@@ -5504,7 +5645,7 @@
   // Экспорт для отладки/тестов
   window.TelegramYou = {
     getState: function () { return state; },
-    getCall: function () { return { active: callState.active, dir: callState.dir, connected: callState.connected, peer: callState.peer, callId: callState.callId, ringing: !!callState.ringTimer, audio: !!(callState.ringCtx), pc: callState.pc ? (callState.pc.connectionState || callState.pc.iceConnectionState) : '', chatId: callState.chatId }; },
+    getCall: function () { var ra = null, rt = 0; try { if (callState.audio && callState.audio.srcObject) { rt = callState.audio.srcObject.getAudioTracks().length; ra = callState.audio.paused ? 'paused' : 'playing'; } } catch (e) {} return { active: callState.active, dir: callState.dir, connected: callState.connected, peer: callState.peer, callId: callState.callId, ringing: !!callState.ringTimer, audio: !!(callState.ringCtx), pc: callState.pc ? (callState.pc.connectionState || callState.pc.iceConnectionState) : '', ice: callState.pc ? callState.pc.iceConnectionState : '', mic: callState.local ? callState.local.getAudioTracks().filter(function (t) { return t.readyState === 'live'; }).length : 0, remoteTracks: rt, remoteAudio: ra, mute: !!callState.mute, chatId: callState.chatId }; },
     openCityTab: openCityTab,
     selectCity: selectCity,
     selectStreet: selectStreet,

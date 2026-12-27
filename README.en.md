@@ -24,6 +24,13 @@
 - **Settings**: themes (dark, light, Ocean, Sunset), accent colours, notifications, privacy, security, data.
 - **Saved messages** — personal notes.
 
+### What's new in 2.11
+
+- **Call log entries are the same for both sides.** "Call declined", "Call cancelled" and "Call ended · 0:05" appear in the chat for both the caller and the callee. If the caller cancels, the callee stops ringing and sees "Call cancelled".
+- **PC↔phone calls.** Extra STUN servers added; the callee no longer drops ICE candidates that arrive before the offer; remote audio plays through a DOM element with playsinline (needed by Android WebView) and resumes on tapping the call screen; the call screen shows clear hints about the connection state, unavailable microphone and reconnection.
+- **Android:** microphone permission is requested at app start instead of when a call begins.
+- **Photos to the phone.** Photos are sized to the network limit (≤ ~170 KB) before sending, so a photo sent to Saved from the PC reaches Android and opens. Publish errors are shown, and an undelivered photo shows a placeholder instead of a broken image. Tapping a photo opens it full-screen (previously it downloaded immediately).
+
 ### What's new in 2.10
 
 - **Updates install themselves.** The launcher (even in the tray with the window closed) periodically checks for new versions, downloads them and automatically restarts the app on the new version — no manual downloading needed.

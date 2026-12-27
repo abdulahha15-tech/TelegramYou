@@ -138,6 +138,10 @@ public class MainActivity extends Activity {
         });
 
         setContentView(web);
+        // Разрешение на микрофон просим сразу при запуске, чтобы к первому звонку/записи голосового оно уже было выдано.
+        if (checkSelfPermission(Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) {
+            requestPermissions(new String[] { Manifest.permission.RECORD_AUDIO }, REQ_AUDIO);
+        }
         if (savedInstanceState == null) {
             web.loadUrl("file:///android_asset/www/index.html");
         } else {

@@ -1,5 +1,5 @@
 /* Telegram You — service worker для PWA (iOS/Android/браузер): кэширует оболочку приложения. */
-var CACHE = 'tyou-2.12';
+var CACHE = 'tyou-2.13';
 var SHELL = [
   './',
   './index.html',

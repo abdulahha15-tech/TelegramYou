@@ -24,6 +24,13 @@
 - **Settings**: themes (dark, light, Ocean, Sunset), accent colours, notifications, privacy, security, data.
 - **Saved messages** — personal notes.
 
+### What's new in 2.13
+
+- **Android notifications.** A background service listens for incoming calls and messages. When someone calls your account from the desktop app (or another device) or a message arrives, the phone shows a system notification: "Incoming call" (with the caller's name, tap opens the app) or a message card with sender and text — even when the app is minimised or closed. On Android 13+ allow notifications on first launch. While the app is open no notifications are shown; call notifications disappear when the call ends or is declined.
+- **Microphone on the PC.** Instead of the confusing "close the app" error you now see the real cause: microphone access is blocked in Windows settings, or the device is busy with another program. Capture tries several format options and a specific device from the list, so it works with non-standard formats or when the microphone is used by another app.
+- **Call microphone on iPhone and Android.** Microphone capture starts at the moment the call button is pressed (within the user gesture); on iPhone the audio session switches to `play-and-record` during the call and back to `auto` afterwards. On Android the app asks for microphone permission at startup.
+- **Android:** updates are installed from the in-app banner or the new APK `TelegramYou-android.apk` (Android does not update apps automatically).
+
 ### What's new in 2.12
 
 - **iOS (iPhone and iPad).** TG You works as a PWA: open `https://abdulahha15-tech.github.io/TelegramYou/app/` in Safari → Share → Add to Home Screen. It opens full-screen and supports chats, contacts, phone search, weather, photos and calls; call audio is unlocked after the first tap on the call screen.

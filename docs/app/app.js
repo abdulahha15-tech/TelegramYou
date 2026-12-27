@@ -4,7 +4,7 @@
 
   var $ = function (sel, root) { return (root || document).querySelector(sel); };
   var STORAGE_KEY = 'telegramyou.state.v1';
-  var APP_VERSION = '2.12';
+  var APP_VERSION = '2.13';
   var APP_UPDATE_URL = 'https://abdulahha15-tech.github.io/TelegramYou/version.json';
   /* Галочка и знак разработчика — только у @bluedibless. */
   var OWNER_USERNAMES = ['bluedibless'];
@@ -49,6 +49,17 @@
   /* ---------- Версия и обновления ---------- */
   function isAndroidApp() { return /Android/i.test((typeof navigator !== 'undefined' && navigator.userAgent) || ''); }
   function isIOS() { var ua = (typeof navigator !== 'undefined' && navigator.userAgent) || ''; return /iP(hone|ad|od)/.test(ua) || (typeof navigator !== 'undefined' && navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1); }
+  /* Мост «страница → Android-приложение»: фоновая служба уведомлений о звонках/сообщениях. */
+  function androidBridge() {
+    try { return (isAndroidApp() && typeof window !== 'undefined' && window.TYAndroid) ? window.TYAndroid : null; } catch (e) { return null; }
+  }
+  function syncAndroidBg() {
+    var b = androidBridge(); if (!b) return;
+    try {
+      if (state.profile && state.profile.loggedIn && myDigits()) b.setAccount(myDigits(), state.profile.name || '');
+      else b.setAccount('', '');
+    } catch (e) {}
+  }
   function versionNewer(a, b) {
     var pa = String(a || '').replace(/^v/i, '').split('.').map(function (x) { return parseInt(x, 10) || 0; });
     var pb = String(b || '').replace(/^v/i, '').split('.').map(function (x) { return parseInt(x, 10) || 0; });
@@ -816,6 +827,7 @@
       publishPresenceRaw(prev, false);
     }
     NET.ownDigits = d;
+    syncAndroidBg();
     if (!d) return;
     try {
       NET.client.subscribe(NET_NS + 'in/' + d + '/#', { qos: 0 });
@@ -2569,15 +2581,58 @@
     }
     recState.recorder = null;
     recState.chunks = [];
+    setIOSAudioSession('auto');
     setRecUi(false);
   }
   function micErrorText(err) {
     var n = (err && err.name) || '';
-    if (n === 'NotAllowedError' || n === 'PermissionDeniedError' || n === 'SecurityError') return 'Нет доступа к микрофону — разрешите микрофон для Telegram You в параметрах браузера и Windows';
+    if (n === 'NotAllowedError' || n === 'PermissionDeniedError' || n === 'SecurityError') return 'Нет доступа к микрофону — разрешите микрофон для Telegram You в параметрах браузера и Windows (Конфиденциальность → Микрофон)';
     if (n === 'NotFoundError' || n === 'DevicesNotFoundError') return 'Микрофон не найден — подключите микрофон и повторите';
-    if (n === 'NotReadableError' || n === 'TrackStartError') return 'Микрофон занят другим приложением — закройте его и повторите';
+    if (n === 'NotReadableError' || n === 'TrackStartError') return 'Не удалось запустить микрофон: доступ к микрофону запрещён в настройках Windows (Параметры → Конфиденциальность → Микрофон → разрешить классическим приложениям) или его использует другая программа';
+    if (n === 'NotSupportedError') return 'Микрофон недоступен в этом окружении';
     if (n === 'OverconstrainedError') return 'Микрофон не поддерживает нужные параметры';
     return 'Нет доступа к микрофону' + (n ? ' (' + n + ')' : '');
+  }
+  function setIOSAudioSession(mode) {
+    try { if (navigator.audioSession) navigator.audioSession.type = mode; } catch (e) {}
+  }
+  /* Захват микрофона с перебором вариантов: на Windows/Android стандартные параметры (эхоподавление и т.п.)
+     иногда не дают открыть устройство — пробуем другие наборы ограничений и явный deviceId каждого микрофона. */
+  function requestMicStream() {
+    var md = navigator.mediaDevices;
+    if (!md || !md.getUserMedia) return Promise.reject({ name: 'NotSupportedError' });
+    if (isIOS()) setIOSAudioSession('play-and-record');
+    var fatal = function (err) {
+      var n = (err && err.name) || '';
+      return n === 'NotAllowedError' || n === 'PermissionDeniedError' || n === 'SecurityError' || n === 'NotFoundError' || n === 'DevicesNotFoundError';
+    };
+    var variants = [
+      { audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true } },
+      { audio: true },
+      { audio: { echoCancellation: false, noiseSuppression: false, autoGainControl: false } }
+    ];
+    var lastErr = null;
+    var runVariants = function (i) {
+      if (i >= variants.length) return Promise.reject(lastErr || { name: 'NotReadableError' });
+      return md.getUserMedia(variants[i]).catch(function (err) {
+        lastErr = err;
+        if (fatal(err)) throw err;
+        return runVariants(i + 1);
+      });
+    };
+    return runVariants(0).catch(function (err) {
+      if (fatal(err) || typeof md.enumerateDevices !== 'function') throw err;
+      return md.enumerateDevices().then(function (list) {
+        var ins = (list || []).filter(function (d) { return d.kind === 'audioinput' && d.deviceId; });
+        var idx = 0;
+        var next = function () {
+          if (idx >= ins.length) throw err;
+          var d = ins[idx++];
+          return md.getUserMedia({ audio: { deviceId: { exact: d.deviceId } } }).catch(function (e2) { lastErr = e2; return next(); });
+        };
+        return next();
+      });
+    });
   }
   function startVoiceRecording() {
     var chat = activeChat();
@@ -2587,7 +2642,7 @@
     recState.cancelled = false;
     setRecUi(true);
     var hint = $('#recHint'); if (hint) hint.textContent = 'Разрешите доступ к микрофону…';
-    navigator.mediaDevices.getUserMedia({ audio: true }).then(function (stream) {
+    requestMicStream().then(function (stream) {
       if (recState.cancelled || !$('#recBar') || $('#recBar').hidden) {
         try { stream.getTracks().forEach(function (tr) { tr.stop(); }); } catch (e) {}
         cleanupRec();
@@ -2829,7 +2884,7 @@
       try { callState.local.getTracks().forEach(function (tr) { if (tr.readyState === 'live') callState.pc.addTrack(tr, callState.local); }); } catch (e) {}
       return Promise.resolve();
     }
-    return navigator.mediaDevices.getUserMedia({ audio: true }).then(function (stream) {
+    return requestMicStream().then(function (stream) {
       callState.local = stream;
       callState.micError = '';
       stream.getTracks().forEach(function (tr) { callState.pc.addTrack(tr, stream); });
@@ -2839,6 +2894,25 @@
       callState.micError = micErrorText(err);
       toast(callState.micError + ' — звонок без звука');
       setCallNote('Микрофон недоступен: ' + callState.micError + '. Собеседник вас не слышит.');
+    });
+  }
+  /* Захват микрофона сразу в момент нажатия «Позвонить»: на iOS Safari доступ к микрофону выдаётся только
+     по жесту пользователя, а WebRTC стартует позже (когда собеседник принял вызов). */
+  function primeCallMic() {
+    if (callState.local || callState.priming) return;
+    if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) return;
+    callState.priming = true;
+    requestMicStream().then(function (stream) {
+      callState.priming = false;
+      if (!callState.active || callState.local) { try { stream.getTracks().forEach(function (t) { t.stop(); }); } catch (e) {} return; }
+      callState.local = stream;
+      callState.micError = '';
+      if (callState.pc) { stream.getTracks().forEach(function (tr) { try { callState.pc.addTrack(tr, stream); } catch (e) {} }); }
+    }).catch(function (err) {
+      callState.priming = false;
+      try { console.error('[mic] prime failed:', err && err.name, err && err.message); } catch (e) {}
+      callState.micError = micErrorText(err);
+      if (callState.active) { toast(callState.micError + ' — звонок без звука'); setCallNote('Микрофон недоступен: ' + callState.micError + '. Собеседник вас не слышит.'); }
     });
   }
     function callSignal(action, extra, retain) {
@@ -2875,7 +2949,7 @@
     if (!NET.connected || !NET.client) { toast('Нужен интернет, чтобы позвонить'); return; }
     if (isBlocked(peerDigits)) { toast('Пользователь заблокирован — звонок невозможен'); return; }
     var peerOffline = !isPresOnline(peerDigits);
-    callState = Object.assign({}, callState, { active: true, dir: 'out', chatId: chatId, started: 0, connected: false, peer: peerDigits, to: peerDigits, callId: 'call_' + Date.now().toString(36) + Math.random().toString(36).slice(2, 6), pendingCandidates: [], mute: false, speaker: false, local: null, audio: null, callEventId: '', peerOffline: peerOffline });
+    callState = Object.assign({}, callState, { active: true, dir: 'out', chatId: chatId, started: 0, connected: false, peer: peerDigits, to: peerDigits, callId: 'call_' + Date.now().toString(36) + Math.random().toString(36).slice(2, 6), pendingCandidates: [], mute: false, speaker: false, local: null, priming: false, micError: '', audio: null, callEventId: '', peerOffline: peerOffline });
     if (callState.pc) { try { callState.pc.close(); } catch (e) {} callState.pc = null; }
     callUi(chat, chat.name, 'Вызов…', false, true);
     var cnote = $('#callNote');
@@ -2891,6 +2965,8 @@
     startOutgoingTone();
     /* Вызов публикуем retained: если собеседник офлайн, брокер доставит его, когда тот откроет приложение (в пределах 45 с — можно успеть принять). */
     callState.callEventId = callSignal('call', null, true);
+    /* Захватываем микрофон прямо в обработчике нажатия: это нужно iOS Safari (доступ к микрофону — только по жесту). */
+    primeCallMic();
     if (callState.answerTimer) clearTimeout(callState.answerTimer);
     callState.answerTimer = setTimeout(function () {
       if (callState.active && callState.dir === 'out' && !callState.connected) {
@@ -2941,7 +3017,7 @@
     var chat = ensureOnlineChat({ digits: fromD, phone: '+' + fromD, name: p.fromName, username: p.fromUsername || '', verified: !!p.fromVerified, dev: !!p.fromDev, hideUsername: !!p.fromHideUsername, hideAvatar: !!p.fromHideAvatar });
     if (!chat) return;
     if (callState.active) { if (callState.dir === 'in' && callState.peer === fromD && callState.callId === p.callId) { callRingAgain(); } return; }
-    callState = Object.assign({}, callState, { active: true, dir: 'in', chatId: chat.id, started: 0, connected: false, peer: fromD, to: fromD, callId: p.callId || ('call_' + Date.now().toString(36)), pendingCandidates: [], mute: false, speaker: false, local: null, audio: null });
+    callState = Object.assign({}, callState, { active: true, dir: 'in', chatId: chat.id, started: 0, connected: false, peer: fromD, to: fromD, callId: p.callId || ('call_' + Date.now().toString(36)), pendingCandidates: [], mute: false, speaker: false, local: null, priming: false, micError: '', audio: null });
     if (callState.pc) { try { callState.pc.close(); } catch (e) {} callState.pc = null; }
     callUi(chat, chat.name, 'Входящий звонок…', true, false);
     startRingTone();
@@ -3018,6 +3094,8 @@
     if (callState.audio) { try { callState.audio.pause(); callState.audio.srcObject = null; callState.audio.remove(); } catch (e) {} callState.audio = null; }
     callState.remoteStream = null;
     callState.micError = '';
+    callState.priming = false;
+    setIOSAudioSession('auto');
     var chat = getChat(callState.chatId);
     callState.callEventId = ''; callState.peerOffline = false;
     callState.active = false; callState.connected = false; callState.dir = ''; callState.callId = ''; callState.pendingCandidates = [];
@@ -5718,6 +5796,7 @@
   applyProfile();
   bind();
   renderList(true);
+  syncAndroidBg();
 
   // Восстанавливаем активный чат, вкладку погоды или настроек
   if (!state.profile.loggedIn) {

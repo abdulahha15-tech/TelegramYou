@@ -6,9 +6,11 @@ import android.content.Intent;
 import android.content.pm.PackageManager;
 import android.graphics.Color;
 import android.net.Uri;
+import android.os.Build;
 import android.os.Bundle;
 import android.view.Window;
 import android.webkit.ConsoleMessage;
+import android.webkit.JavascriptInterface;
 import android.webkit.PermissionRequest;
 import android.webkit.ValueCallback;
 import android.webkit.WebChromeClient;
@@ -20,9 +22,35 @@ import android.webkit.WebViewClient;
 public class MainActivity extends Activity {
     private static final int REQ_FILE = 1001;
     private static final int REQ_AUDIO = 2002;
+    private static final int REQ_NOTIF = 3003;
     private WebView web;
     private ValueCallback<Uri[]> fileCallback;
     private PermissionRequest pendingPerm;
+
+    /* Мост «страница → Android»: сообщает номер аккаунта для фоновой службы уведомлений. */
+    public class TyBridge {
+        @JavascriptInterface
+        public void setAccount(String digits, String name) {
+            CallService.setAccount(MainActivity.this, digits, name);
+        }
+        @JavascriptInterface
+        public void clearNotifications() {
+            CallService.clearNotifications(MainActivity.this);
+        }
+    }
+
+    @Override
+    protected void onResume() {
+        super.onResume();
+        CallService.appVisible = true;
+        CallService.clearNotifications(this);
+    }
+
+    @Override
+    protected void onPause() {
+        CallService.appVisible = false;
+        super.onPause();
+    }
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {
@@ -33,6 +61,7 @@ public class MainActivity extends Activity {
 
         web = new WebView(this);
         web.setBackgroundColor(Color.parseColor("#130A1D"));
+        web.addJavascriptInterface(new TyBridge(), "TYAndroid");
         WebSettings s = web.getSettings();
         s.setJavaScriptEnabled(true);
         s.setDomStorageEnabled(true);
@@ -142,6 +171,11 @@ public class MainActivity extends Activity {
         if (checkSelfPermission(Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) {
             requestPermissions(new String[] { Manifest.permission.RECORD_AUDIO }, REQ_AUDIO);
         }
+        /* Android 13+: без разрешения на уведомления звонок и сообщения в фоне не покажутся. */
+        if (Build.VERSION.SDK_INT >= 33 && checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) {
+            requestPermissions(new String[] { Manifest.permission.POST_NOTIFICATIONS }, REQ_NOTIF);
+        }
+        CallService.restoreAndStart(this);
         if (savedInstanceState == null) {
             web.loadUrl("file:///android_asset/www/index.html");
         } else {

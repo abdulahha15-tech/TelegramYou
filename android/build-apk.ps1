@@ -58,7 +58,11 @@ if ($LASTEXITCODE -ne 0) { throw "aapt2 link failed: $LASTEXITCODE" }
 Write-Host '[4/7] Компиляция Java...'
 $classesDir = Join-Path $work 'classes'
 New-Item -ItemType Directory -Path $classesDir -Force | Out-Null
-$javaFiles = Get-ChildItem (Join-Path $and 'src') -Recurse -Filter '*.java' | ForEach-Object { $_.FullName }
+$javaList = New-Object System.Collections.Generic.List[string]
+Get-ChildItem (Join-Path $and 'src') -Recurse -Filter '*.java' | ForEach-Object { $javaList.Add($_.FullName) }
+$genDir = Join-Path $work 'gen'
+if (Test-Path $genDir) { Get-ChildItem $genDir -Recurse -Filter '*.java' | ForEach-Object { $javaList.Add($_.FullName) } }
+$javaFiles = $javaList.ToArray()
 $prevEapJ = $ErrorActionPreference; $ErrorActionPreference = 'Continue'
 & $javac --release 8 -parameters -nowarn -encoding UTF-8 -classpath $androidJar -d $classesDir $javaFiles 2>&1 | Out-String | Write-Host
 $javacExit = $LASTEXITCODE

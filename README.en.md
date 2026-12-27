@@ -24,6 +24,18 @@
 - **Settings**: themes (dark, light, Ocean, Sunset), accent colours, notifications, privacy, security, data.
 - **Saved messages** — personal notes.
 
+### What's new in 2.10
+
+- **Honest presence.** "Online" only while the Telegram You window is open (not minimized). The launcher publishes presence, so it no longer sticks at "last seen recently" when the window is open, and does not show "online" when minimized or closed.
+- **Read ticks.** One tick means sent; two ticks mean the recipient actually opened the chat and a read receipt arrived. Local chats show no ticks.
+- **Calls.** An incoming call is shown in Telegram You, and a standard Windows notification arrives when the window is closed (custom popup cards removed). Declined, ended and missed calls are shown as translucent text without a message bubble. Stale calls no longer ring — they are logged as missed.
+- **Photos, voice messages and files are delivered online** (photos are compressed before sending); Saved messages sync between devices of the same account.
+- **Sign in from another device.** Enter your phone on a new device — Telegram You finds the existing account (no duplicate sign-up) and asks for the code from the "Security" chat on the device where you are already signed in.
+- **Channels can be found by @username** — created channels and groups are added to the shared search index.
+- **Multiple accounts per device**: Settings → Accounts — "Add account", "Switch" (each account keeps its own chats and settings).
+- **Delete chat or channel** from the chat profile — the button is visible only to the creator.
+- **Android:** fixed the microphone in calls (system permission and WebView grant), and Settings and Weather now open on phones.
+
 ### What's new in 2.9
 
 - **Windows notifications now arrive even when Telegram You is closed.** The launcher shows its own always-on-top notification card in the bottom-right corner (visible even if Windows suppresses toast banners), auto-enables Windows notifications if they were turned off, and keeps a tray icon. While the app window is closed, the launcher stays in the tray and listens for incoming calls to your number: a call shows a "Name is calling you" notification, a missed call shows "Missed call from …". Clicking the notification, double-clicking the tray icon or launching the shortcut again reopens Telegram You. Microphone access is pre-granted and no longer asked again for voice messages or calls; the app window fits the screen.

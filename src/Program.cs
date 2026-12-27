@@ -32,6 +32,8 @@ namespace TelegramYouLauncher
         [DllImport("user32.dll")]
         private static extern bool IsWindowVisible(IntPtr hWnd);
         [DllImport("user32.dll")]
+        private static extern bool IsIconic(IntPtr hWnd);
+        [DllImport("user32.dll")]
         private static extern uint GetWindowThreadProcessId(IntPtr hWnd, out uint pid);
 
         private static Process FindAppBrowserProcess()
@@ -108,6 +110,19 @@ namespace TelegramYouLauncher
             return false;
         }
 
+        /* Состояние окна приложения для присутствия: open — окно открыто, min — свёрнуто, none — окно не найдено. */
+        private static string WinStateText()
+        {
+            try
+            {
+                IntPtr h = FindAppWindow();
+                if (h == IntPtr.Zero) return "none";
+                if (IsIconic(h)) return "min";
+                return "open";
+            }
+            catch { return "none"; }
+        }
+
         private static void WaitForAppWindowClose()
         {
             try
@@ -151,7 +166,7 @@ namespace TelegramYouLauncher
             catch (Exception ex) { UpdLog("EnsureWindowsNotifications ERR " + ex.Message); }
         }
 
-        private const string AppVersion = "2.9";
+        private const string AppVersion = "2.10";
         private const string UpdateRepo = "abdulahha15-tech/TelegramYou";
         private static string UpdateDir { get { return Path.Combine(LocalAppData, "TelegramYou", "update"); } }
 
@@ -301,108 +316,9 @@ namespace TelegramYouLauncher
         private static NotifyIcon _tray;
         private static Control _notifyUi;
         private static string _notifyExePath = "";
-        private static Form _toastForm;
-        private static System.Windows.Forms.Timer _toastTimer;
         private static string _launchExe = "";
         private static string _launchArgs = "";
         private static string _launchDir = "";
-
-        /* Всплывающая карточка уведомления поверх всех окон (правый нижний угол).
-           Нужна на случай, если система глушит тосты (фокус-режим, отключённые баннеры и т.п.):
-           окно показывается без активации, не ворует фокус, закрывается само через 9 секунд,
-           клик открывает приложение. */
-        private sealed class ToastForm : Form
-        {
-            protected override bool ShowWithoutActivation { get { return true; } }
-            protected override CreateParams CreateParams
-            {
-                get
-                {
-                    CreateParams cp = base.CreateParams;
-                    cp.ExStyle |= 0x08000000 | 0x00000080; // WS_EX_NOACTIVATE | WS_EX_TOOLWINDOW
-                    return cp;
-                }
-            }
-        }
-
-        private static void CloseToast()
-        {
-            try { if (_toastTimer != null) { _toastTimer.Stop(); _toastTimer.Dispose(); } } catch { }
-            _toastTimer = null;
-            try { if (_toastForm != null) { _toastForm.Close(); _toastForm.Dispose(); } } catch { }
-            _toastForm = null;
-        }
-
-        private static void ShowToastWindow(string title, string text)
-        {
-            try
-            {
-                CloseToast();
-                var f = new ToastForm();
-                f.FormBorderStyle = FormBorderStyle.None;
-                f.ShowInTaskbar = false;
-                f.TopMost = true;
-                f.StartPosition = FormStartPosition.Manual;
-                f.BackColor = Color.FromArgb(43, 22, 66);
-                f.Size = new Size(384, 96);
-                try
-                {
-                    var path = new System.Drawing.Drawing2D.GraphicsPath();
-                    int r = 18;
-                    path.AddArc(0, 0, r, r, 180, 90);
-                    path.AddArc(f.Width - r - 1, 0, r, r, 270, 90);
-                    path.AddArc(f.Width - r - 1, f.Height - r - 1, r, r, 0, 90);
-                    path.AddArc(0, f.Height - r - 1, r, r, 90, 90);
-                    path.CloseFigure();
-                    f.Region = new Region(path);
-                }
-                catch { }
-                var wa = Screen.PrimaryScreen.WorkingArea;
-                f.Location = new Point(Math.Max(wa.Left, wa.Right - f.Width - 18), Math.Max(wa.Top, wa.Bottom - f.Height - 18));
-
-                var pic = new PictureBox();
-                pic.SizeMode = PictureBoxSizeMode.Zoom;
-                pic.BackColor = Color.Transparent;
-                pic.Bounds = new Rectangle(18, 22, 52, 52);
-                try
-                {
-                    Icon ic = null;
-                    if (!string.IsNullOrEmpty(_notifyExePath) && File.Exists(_notifyExePath)) ic = Icon.ExtractAssociatedIcon(_notifyExePath);
-                    if (ic != null) pic.Image = ic.ToBitmap();
-                }
-                catch { }
-
-                var lblTitle = new Label();
-                lblTitle.Text = title;
-                lblTitle.Font = new Font("Segoe UI", 11f, FontStyle.Bold);
-                lblTitle.ForeColor = Color.White;
-                lblTitle.BackColor = Color.Transparent;
-                lblTitle.AutoSize = false;
-                lblTitle.AutoEllipsis = true;
-                lblTitle.Bounds = new Rectangle(84, 16, f.Width - 102, 26);
-
-                var lblText = new Label();
-                lblText.Text = text ?? "";
-                lblText.Font = new Font("Segoe UI", 9.5f, FontStyle.Regular);
-                lblText.ForeColor = Color.FromArgb(228, 214, 246);
-                lblText.BackColor = Color.Transparent;
-                lblText.AutoSize = false;
-                lblText.AutoEllipsis = true;
-                lblText.Bounds = new Rectangle(84, 42, f.Width - 102, 42);
-
-                EventHandler onClick = delegate { CloseToast(); FocusAppWindow(); };
-                f.Click += onClick; pic.Click += onClick; lblTitle.Click += onClick; lblText.Click += onClick;
-                f.Controls.Add(pic); f.Controls.Add(lblTitle); f.Controls.Add(lblText);
-                _toastForm = f;
-                f.Show();
-                _toastTimer = new System.Windows.Forms.Timer();
-                _toastTimer.Interval = 9000;
-                _toastTimer.Tick += delegate { CloseToast(); };
-                _toastTimer.Start();
-                UpdLog("popup shown: " + title);
-            }
-            catch (Exception ex) { UpdLog("popup ERR " + ex.Message); }
-        }
 
         private static string NUrlDecode(string s)
         {
@@ -463,13 +379,15 @@ namespace TelegramYouLauncher
                             }
                             else if (target.StartsWith("/state", StringComparison.OrdinalIgnoreCase))
                             {
-                                BgSetState(NQueryParam(target, "digits"), NQueryParam(target, "name"), NQueryParam(target, "enabled"));
+                                BgSetState(NQueryParam(target, "digits"), NQueryParam(target, "name"), NQueryParam(target, "enabled"), NQueryParam(target, "pres"));
                             }
                             else if (target.StartsWith("/open", StringComparison.OrdinalIgnoreCase))
                             {
                                 OpenAppFromTray();
                             }
-                            string body = target.StartsWith("/ping", StringComparison.OrdinalIgnoreCase) ? "PONG" : "OK";
+                            string body = "OK";
+                            if (target.StartsWith("/ping", StringComparison.OrdinalIgnoreCase)) body = "PONG";
+                            else if (target.StartsWith("/winstate", StringComparison.OrdinalIgnoreCase)) body = WinStateText();
                             byte[] resp = Encoding.ASCII.GetBytes("HTTP/1.1 200 OK\r\nContent-Type: text/plain; charset=utf-8\r\nAccess-Control-Allow-Origin: *\r\nContent-Length: " + body.Length + "\r\nConnection: close\r\n\r\n" + body);
                             try { stream.Write(resp, 0, resp.Length); } catch { }
                         }
@@ -496,7 +414,6 @@ namespace TelegramYouLauncher
                         UpdLog("balloon shown: " + title);
                     }
                     catch (Exception ex) { UpdLog("balloon ERR " + ex.Message); }
-                    ShowToastWindow(title, text ?? "");
                 });
             }
             catch (Exception ex) { UpdLog("ShowNativeNotify ERR " + ex.Message); }
@@ -546,6 +463,8 @@ namespace TelegramYouLauncher
         private static volatile string _bgDigits = "";
         private static volatile string _bgName = "";
         private static volatile bool _bgEnabled = false;
+        private static volatile bool _bgPresVisible = true;
+        private static int _bgLastPresOnline = -1;
         private static string _bgStateFile = "";
         private static bool _bgLoaded = false;
         private static Thread _bgThread = null;
@@ -578,6 +497,7 @@ namespace TelegramYouLauncher
                     _bgDigits = en ? d : "";
                     _bgEnabled = en;
                     _bgName = nm;
+                    _bgPresVisible = lines.Length < 4 || lines[3].Trim() != "0";
                 }
             }
             catch { }
@@ -588,26 +508,27 @@ namespace TelegramYouLauncher
             try
             {
                 if (string.IsNullOrEmpty(_bgStateFile)) _bgStateFile = Path.Combine(LocalAppData, "TelegramYou", "bg_state.txt");
-                string txt = _bgDigits + "\n" + (_bgEnabled ? "1" : "0") + "\n" + Convert.ToBase64String(Encoding.UTF8.GetBytes(_bgName ?? ""));
+                string txt = _bgDigits + "\n" + (_bgEnabled ? "1" : "0") + "\n" + Convert.ToBase64String(Encoding.UTF8.GetBytes(_bgName ?? "")) + "\n" + (_bgPresVisible ? "1" : "0");
                 File.WriteAllText(_bgStateFile, txt, Encoding.UTF8);
             }
             catch { }
         }
 
-        private static void BgSetState(string digitsRaw, string name, string enabled)
+        private static void BgSetState(string digitsRaw, string name, string enabled, string presRaw)
         {
             try
             {
                 string d = CleanDigits(digitsRaw);
                 if (d.Length < 10 || d.Length > 15) d = "";
                 bool en = enabled == "1" && d.Length >= 10;
+                bool pv = presRaw != "0";
                 name = (name ?? "").Trim();
                 if (name.Length > 80) name = name.Substring(0, 80);
-                if (d != _bgDigits || name != _bgName || en != _bgEnabled)
+                if (d != _bgDigits || name != _bgName || en != _bgEnabled || pv != _bgPresVisible)
                 {
-                    _bgDigits = d; _bgName = name; _bgEnabled = en;
+                    _bgDigits = d; _bgName = name; _bgEnabled = en; _bgPresVisible = pv;
                     SaveBgState();
-                    UpdLog("bg state digits=" + (en ? d : "-") + " name=" + name);
+                    UpdLog("bg state digits=" + (en ? d : "-") + " name=" + name + " pres=" + (pv ? "1" : "0"));
                 }
             }
             catch (Exception ex) { UpdLog("bg state ERR " + ex.Message); }
@@ -672,7 +593,7 @@ namespace TelegramYouLauncher
                     if (useTls)
                     {
                         SslStream ssl = new SslStream(tcp.GetStream(), false);
-                        ssl.ReadTimeout = 40000;
+                        ssl.ReadTimeout = 5000; // короткий таймаут чтения, чтобы раз в ~6 с публиковать присутствие и пинговать брокер
                         ssl.WriteTimeout = 8000;
                         // Явно включаем TLS 1.2: без .config .NET Framework по умолчанию предлагает только TLS 1.0, и брокеры рвут рукопожатие.
                         ssl.AuthenticateAsClient(host, null, (SslProtocols)((int)SslProtocols.Tls12 | (int)SslProtocols.Tls11 | (int)SslProtocols.Tls), false);
@@ -681,7 +602,7 @@ namespace TelegramYouLauncher
                     else
                     {
                         NetworkStream ns = tcp.GetStream();
-                        ns.ReadTimeout = 40000;
+                        ns.ReadTimeout = 5000;
                         ns.WriteTimeout = 8000;
                         stream = ns;
                     }
@@ -692,6 +613,7 @@ namespace TelegramYouLauncher
                     BgSendSubscribe(stream, "tyou/2/in/" + digits + "/#");
                     UpdLog("bg mqtt connected " + host + ":" + port + " for " + digits);
                     int lastPing = Environment.TickCount;
+                    int lastPres = Environment.TickCount - 10000;
                     while (true)
                     {
                         if (!_bgEnabled || _bgDigits != digits) return;
@@ -700,6 +622,7 @@ namespace TelegramYouLauncher
                         if (pkt.Length > 0 && (pkt[0] & 0xF0) == 0x30) BgHandlePublish(pkt);
                         int now = Environment.TickCount;
                         if (unchecked(now - lastPing) > 20000) { BgSendPing(stream); lastPing = now; }
+                        if (unchecked(now - lastPres) > 6000) { BgPublishPresence(stream, digits); lastPres = now; }
                     }
                 }
                 catch (Exception ex) { try { UpdLog("bg mqtt " + host + " ERR " + ex.Message); } catch { } }
@@ -767,6 +690,35 @@ namespace TelegramYouLauncher
         private static void BgSendPing(Stream s)
         {
             try { s.Write(new byte[] { 0xC0, 0x00 }, 0, 2); s.Flush(); } catch { }
+        }
+
+        private static void BgSendPublish(Stream s, string topic, string payload, bool retain)
+        {
+            var body = new MemoryStream();
+            BgWriteUtf(body, topic);
+            byte[] pb = Encoding.UTF8.GetBytes(payload);
+            body.Write(pb, 0, pb.Length);
+            var pkt = new MemoryStream();
+            pkt.WriteByte((byte)(0x30 | (retain ? 1 : 0)));
+            BgWriteVarLen(pkt, (int)body.Length);
+            byte[] bb = body.ToArray(); pkt.Write(bb, 0, bb.Length);
+            BgSendRaw(s, pkt);
+        }
+
+        /* Присутствие «в сети»: только пока окно Telegram You открыто и не свёрнуто.
+           Публикуем из лаунчера (нативный процесс не тормозит таймеры в отличие от Chromium),
+           поэтому друзья видят «в сети», когда окно открыто, и «был(а) недавно», когда свёрнуто или закрыто. */
+        private static void BgPublishPresence(Stream s, string digits)
+        {
+            try
+            {
+                bool online = _bgEnabled && _bgDigits == digits && _bgPresVisible && WinStateText() == "open";
+                string payload = "{\"online\":" + (online ? "true" : "false") + ",\"ts\":" + BgNowMs() + "}";
+                BgSendPublish(s, "tyou/2/pres/" + digits, payload, true);
+                int cur = online ? 1 : 0;
+                if (cur != _bgLastPresOnline) { _bgLastPresOnline = cur; UpdLog("bg presence online=" + (online ? "1" : "0")); }
+            }
+            catch { }
         }
 
         /* Чтение одного MQTT-пакета. null — соединение закрыто; пустой массив — таймаут до начала пакета. */
@@ -1049,6 +1001,9 @@ namespace TelegramYouLauncher
                         // Микрофон и звук звонка: окно --app не показывает запрос доступа к микрофону (а для file:// он и вовсе блокируется),
                         // поэтому заранее разрешаем доступ к реальному микрофону и автовоспроизведение звука.
                         sb.Append("--use-fake-ui-for-media-stream --autoplay-policy=no-user-gesture-required --test-type ");
+                        // Не даём Chromium замораживать и тормозить страницу, когда окно перекрыто другим окном или свёрнуто:
+                        // иначе heartbeat присутствия и приём сообщений/звонков перестают работать, и друзья видят «был(а) недавно».
+                        sb.Append("--disable-background-timer-throttling --disable-backgrounding-occluded-windows --disable-renderer-backgrounding ");
                         if (debug) sb.Append("--remote-debugging-port=9333 ");
                         // Opera и Opera GX игнорируют --app (открывают стартовую страницу), поэтому
                         // там открываем обычное окно с адресом приложения.

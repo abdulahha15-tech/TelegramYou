@@ -22,6 +22,7 @@ public class MainActivity extends Activity {
     private static final int REQ_AUDIO = 2002;
     private WebView web;
     private ValueCallback<Uri[]> fileCallback;
+    private PermissionRequest pendingPerm;
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {
@@ -99,11 +100,37 @@ public class MainActivity extends Activity {
             }
 
             @Override
-            public void onPermissionRequest(PermissionRequest request) {
-                if (checkSelfPermission(Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) {
-                    requestPermissions(new String[] { Manifest.permission.RECORD_AUDIO }, REQ_AUDIO);
-                }
-                try { request.grant(request.getResources()); } catch (Exception e) { }
+            public void onPermissionRequest(final PermissionRequest request) {
+                // Запрос микрофона из WebView (запись голосового и звонки). Нельзя выдавать разрешение,
+                // пока пользователь не подтвердил системный диалог RECORD_AUDIO — ждём onRequestPermissionsResult.
+                runOnUiThread(new Runnable() {
+                    @Override public void run() {
+                        try {
+                            String[] res = request.getResources();
+                            boolean wantAudio = false;
+                            if (res != null) {
+                                for (String r : res) {
+                                    if (PermissionRequest.RESOURCE_AUDIO_CAPTURE.equals(r)) wantAudio = true;
+                                }
+                            }
+                            if (!wantAudio) { request.deny(); return; }
+                            if (checkSelfPermission(Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) {
+                                if (pendingPerm != null) { try { pendingPerm.deny(); } catch (Exception e) { } }
+                                pendingPerm = request;
+                                requestPermissions(new String[] { Manifest.permission.RECORD_AUDIO }, REQ_AUDIO);
+                                return;
+                            }
+                            grantAudio(request);
+                        } catch (Exception e) {
+                            try { request.deny(); } catch (Exception e2) { }
+                        }
+                    }
+                });
+            }
+
+            @Override
+            public void onPermissionRequestCanceled(PermissionRequest request) {
+                if (pendingPerm == request) pendingPerm = null;
             }
 
             @Override
@@ -116,6 +143,42 @@ public class MainActivity extends Activity {
         } else {
             web.restoreState(savedInstanceState);
         }
+    }
+
+    private void grantAudio(PermissionRequest request) {
+        try {
+            String[] res = request.getResources();
+            java.util.ArrayList<String> allow = new java.util.ArrayList<String>();
+            if (res != null) {
+                for (String r : res) {
+                    if (PermissionRequest.RESOURCE_AUDIO_CAPTURE.equals(r)) allow.add(r);
+                }
+            }
+            if (allow.isEmpty() || checkSelfPermission(Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) {
+                request.deny();
+            } else {
+                request.grant(allow.toArray(new String[0]));
+            }
+        } catch (Exception e) {
+            try { request.deny(); } catch (Exception e2) { }
+        }
+    }
+
+    @Override
+    public void onRequestPermissionsResult(int requestCode, String[] permissions, int[] grantResults) {
+        if (requestCode == REQ_AUDIO) {
+            PermissionRequest pr = pendingPerm;
+            pendingPerm = null;
+            if (pr != null) {
+                if (grantResults != null && grantResults.length > 0 && grantResults[0] == PackageManager.PERMISSION_GRANTED) {
+                    grantAudio(pr);
+                } else {
+                    try { pr.deny(); } catch (Exception e) { }
+                }
+            }
+            return;
+        }
+        super.onRequestPermissionsResult(requestCode, permissions, grantResults);
     }
 
     @Override

@@ -651,6 +651,7 @@ body.theme-dark .new-type.active { color: #fff; }
 .msg.out .b-meta { color: rgba(255, 255, 255, 0.82); }
 .b-meta svg { width: 16px; height: 11px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
 .b-meta .read { color: #fff; }
+.b-meta .sent { color: rgba(255, 255, 255, 0.5); }
 .b-photo { margin: -4px -8px 4px; border-radius: 18px; overflow: hidden; cursor: pointer; position: relative; z-index: 1; transition: transform 0.3s var(--ease-spring); }
 .b-photo:hover { transform: scale(1.015); }
 .b-photo img { width: 100%; max-width: 320px; max-height: 260px; object-fit: cover; display: block; }
@@ -1024,6 +1025,9 @@ textarea.input { resize: vertical; min-height: 74px; line-height: 1.45; }
   .composer { padding: 8px 10px 12px; }
   .side-head { padding: 14px 14px 6px; }
 }
+
+/* ---------- Системные отметки звонков (без облака сообщения) ---------- */
+.call-log { text-align: center; margin: 9px auto; padding: 2px 14px; max-width: 82%; font-size: 12.5px; font-weight: 500; color: var(--plum-2); opacity: 0.6; user-select: none; pointer-events: none; }
 
 /* ---------- Опросы ---------- */
 .poll-box { display: flex; flex-direction: column; gap: 6px; margin-top: 6px; min-width: 210px; }

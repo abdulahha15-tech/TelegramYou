@@ -22,7 +22,7 @@ Write-Host '[1/7] Сборка web-части в assets\www...'
 $assetsWww = Join-Path $and 'assets\www'
 if (Test-Path $assetsWww) { Remove-Item $assetsWww -Recurse -Force }
 New-Item -ItemType Directory -Path $assetsWww -Force | Out-Null
-foreach ($f in @('index.html', 'index.css', 'app.js')) { Copy-Item (Join-Path $root $f) (Join-Path $assetsWww $f) -Force }
+foreach ($f in @('index.html', 'index.css', 'app.js', 'manifest.webmanifest')) { if (Test-Path (Join-Path $root $f)) { Copy-Item (Join-Path $root $f) (Join-Path $assetsWww $f) -Force } }
 Copy-Item (Join-Path $root 'assets') (Join-Path $assetsWww 'assets') -Recurse -Force
 # Иконки/лого сайта не нужны в ассетах android
 Get-ChildItem $assetsWww -Recurse -Filter 'icon.ico' | Remove-Item -Force

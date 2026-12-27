@@ -2,9 +2,16 @@
 <html lang="ru">
 <head>
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>Telegram You — твой мессенджер</title>
 <meta name="description" content="Telegram You — настольный мессенджер в стиле Material 3 Expressive: плавные анимации, жидкое стекло, чаты, боты и никакого VPN.">
+<meta name="theme-color" content="#130A1D">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-title" content="TG You">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="apple-touch-icon" href="assets/apple-touch-icon.png">
 <link rel="icon" type="image/png" href="assets/icon.png">
 <link rel="icon" type="image/svg+xml" href="assets/icon.svg">
 <link rel="stylesheet" href="assets/fonts/fonts.css">
@@ -51,6 +58,10 @@
           <button class="folder" data-folder="groups" role="tab" aria-selected="false" style="--i:2"><svg class="f-ico" viewBox="0 0 24 24"><circle cx="9" cy="9" r="3"/><path d="M3.5 19c.6-3 2.8-4.5 5.5-4.5s4.9 1.5 5.5 4.5"/><circle cx="17" cy="10" r="2.3"/><path d="M15.6 14.8c2.3.1 4.1 1.3 4.9 3.7"/></svg><span>Группы</span></button>
         </div>
       </header>
+      <div class="update-banner" id="updateBanner" hidden>
+        <span class="update-banner-text" id="updateBannerText"></span>
+        <button type="button" class="update-banner-btn" id="updateBannerBtn">Обновить</button>
+      </div>
       <div class="chat-list" id="chatList"></div>
       <div class="side-foot" id="sideFoot"></div>
       <button class="fab-ext" id="newChatBtn" title="Новый чат" aria-label="Новый чат">

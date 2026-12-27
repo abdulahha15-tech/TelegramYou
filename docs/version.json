@@ -1,0 +1,7 @@
+{
+  "version": "2.12",
+  "apk": "https://github.com/abdulahha15-tech/TelegramYou/releases/download/v2.12/TelegramYou-android.apk",
+  "page": "https://github.com/abdulahha15-tech/TelegramYou/releases/latest",
+  "ios": "https://abdulahha15-tech.github.io/TelegramYou/app/",
+  "notes": "Отметки о звонках у обоих участников, надёжнее звонок ПК↔телефон, фото на телефон, iOS-версия (PWA)."
+}

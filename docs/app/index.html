@@ -1,0 +1,278 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Telegram You — твой мессенджер</title>
+<meta name="description" content="Telegram You — настольный мессенджер в стиле Material 3 Expressive: плавные анимации, жидкое стекло, чаты, боты и никакого VPN.">
+<meta name="theme-color" content="#130A1D">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-title" content="TG You">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="apple-touch-icon" href="assets/apple-touch-icon.png">
+<link rel="icon" type="image/png" href="assets/icon.png">
+<link rel="icon" type="image/svg+xml" href="assets/icon.svg">
+<link rel="stylesheet" href="assets/fonts/fonts.css">
+<link rel="stylesheet" href="index.css">
+</head>
+<body class="theme-meadow">
+
+<div id="app">
+  <div class="app" id="appFrame">
+
+    <nav class="rail panel" id="rail" aria-label="Разделы">
+      <div class="rail-logo" aria-hidden="true"><img src="assets/icon.svg" alt=""></div>
+      <button class="rail-btn active" data-nav="chats" title="Чаты" aria-label="Чаты">
+        <svg viewBox="0 0 24 24"><path d="M4.5 5.5h15A1.5 1.5 0 0 1 21 7v9a1.5 1.5 0 0 1-1.5 1.5H10l-5 3.5v-3.5H4.5A1.5 1.5 0 0 1 3 16V7a1.5 1.5 0 0 1 1.5-1.5z"/></svg>
+        <span class="badge" id="badgeChats" hidden>0</span>
+      </button>
+      <button class="rail-btn" data-nav="saved" title="Избранное" aria-label="Избранное">
+        <svg viewBox="0 0 24 24"><path d="M6.5 3.5h11A1.5 1.5 0 0 1 19 5v15.5l-7-4-7 4V5a1.5 1.5 0 0 1 1.5-1.5z"/></svg>
+      </button>
+      <button class="rail-btn" data-nav="weather" title="Погода и автобусы" aria-label="Погода и автобусы">
+        <svg viewBox="0 0 24 24"><path d="M7 18h9.5a4 4 0 0 0 .6-7.95A5.5 5.5 0 0 0 7.2 9.1 4.5 4.5 0 0 0 7 18z"/><path d="M9 21h.01M13 21h.01M17 21h.01"/></svg>
+      </button>
+      <button class="rail-btn" data-nav="settings" title="Настройки" aria-label="Настройки">
+        <svg viewBox="0 0 24 24"><path d="M12 8a4 4 0 1 0 0 8 4 4 0 0 0 0-8zm8.2 5 1.6 1.2-1.6 2.8-1.9-.6a7 7 0 0 1-1.9 1.1l-.3 1.9h-3.2l-.3-1.9a7 7 0 0 1-1.9-1.1l-1.9.6-1.6-2.8 1.6-1.2a6.7 6.7 0 0 1 0-2.3l-1.6-1.2 1.6-2.8 1.9.6a7 7 0 0 1 1.9-1.1l.3-1.9h3.2l.3 1.9a7 7 0 0 1 1.9 1.1l1.9-.6 1.6 2.8-1.6 1.2c.3.8.3 1.5 0 2.3z"/></svg>
+      </button>
+      <div class="rail-spacer"></div>
+      <button class="rail-me" id="railMe" title="Профиль" aria-label="Профиль">
+        <img alt="" id="railAvatar">
+      </button>
+    </nav>
+
+    <aside class="sidebar panel" id="sidebar" aria-label="Список чатов">
+      <header class="side-head">
+        <div class="brand">
+          <div class="brand-text" id="brandText" aria-label="Telegram You">TG You</div>
+        </div>
+        <div class="search">
+          <svg viewBox="0 0 24 24"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.6-3.6"/></svg>
+          <input id="searchInput" type="search" placeholder="Поиск чатов, @username или номера телефона" autocomplete="off" aria-label="Поиск по чатам, юзернеймам, номерам телефона и сообщениям">
+        </div>
+        <div class="folders" id="folders" role="tablist" aria-label="Фильтры">
+          <button class="folder active" data-folder="all" role="tab" aria-selected="true" style="--i:0"><svg class="f-ico" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M8 12.4l2.6 2.6L16 9.6"/></svg><span>Все</span></button>
+          <button class="folder" data-folder="unread" role="tab" aria-selected="false" style="--i:1"><svg class="f-ico" viewBox="0 0 24 24"><path d="M4 11.5a8 8 0 1 1 3.2 6.4L4 19l1.1-3.4A7.9 7.9 0 0 1 4 11.5z"/></svg><span>Новые</span></button>
+          <button class="folder" data-folder="groups" role="tab" aria-selected="false" style="--i:2"><svg class="f-ico" viewBox="0 0 24 24"><circle cx="9" cy="9" r="3"/><path d="M3.5 19c.6-3 2.8-4.5 5.5-4.5s4.9 1.5 5.5 4.5"/><circle cx="17" cy="10" r="2.3"/><path d="M15.6 14.8c2.3.1 4.1 1.3 4.9 3.7"/></svg><span>Группы</span></button>
+        </div>
+      </header>
+      <div class="update-banner" id="updateBanner" hidden>
+        <span class="update-banner-text" id="updateBannerText"></span>
+        <button type="button" class="update-banner-btn" id="updateBannerBtn">Обновить</button>
+      </div>
+      <div class="chat-list" id="chatList"></div>
+      <div class="side-foot" id="sideFoot"></div>
+      <button class="fab-ext" id="newChatBtn" title="Новый чат" aria-label="Новый чат">
+        <svg viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></svg>
+      </button>
+    </aside>
+
+    <main class="main" id="main">
+      <div class="no-chat" id="noChat">
+        <img src="assets/icon.svg" alt="" class="no-chat-icon">
+        <h2>Твои сообщения</h2>
+        <p>Выберите чат слева или создайте новый. Telegram You работает через интернет: находите людей по номеру телефона и обменивайтесь сообщениями в реальном времени.</p>
+        <button class="btn" id="noChatBtn">Открыть «Избранное»</button>
+      </div>
+
+      <section class="chat-view" id="chatView" hidden>
+        <header class="chat-head">
+          <button class="icon-btn back-btn" id="backBtn" aria-label="Назад к чатам">
+            <svg viewBox="0 0 24 24"><path d="M15 5 8 12l7 7"/></svg>
+          </button>
+          <div class="chat-peer" id="chatPeer">
+            <div class="avatar avatar-44" id="headAvatar"></div>
+            <div class="chat-peer-text">
+              <div class="chat-name" id="headName"></div>
+              <div class="chat-status" id="headStatus"></div>
+            </div>
+          </div>
+          <div class="chat-actions">
+            <button class="icon-btn" id="btnSearchInChat" title="Поиск в чате" aria-label="Поиск в чате">
+              <svg viewBox="0 0 24 24"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.6-3.6"/></svg>
+            </button>
+            <button class="icon-btn" id="btnCall" title="Аудиозвонок" aria-label="Аудиозвонок">
+              <svg viewBox="0 0 24 24"><path d="M6 3h3l2 5-2 1.5a12 12 0 0 0 5.5 5.5L16 13l5 2v3a2 2 0 0 1-2 2A16 16 0 0 1 3 5a2 2 0 0 1 2-2z"/></svg>
+            </button>
+            <button class="icon-btn" id="btnPinned" title="Закрепить чат" aria-label="Закрепить чат">
+              <svg viewBox="0 0 24 24"><path d="M9 3h6l1 6 3 3-5 1-2 8-2-8-5-1 3-3z"/></svg>
+            </button>
+            <button class="icon-btn" id="btnInfo" title="Информация о чате" aria-label="Информация о чате">
+              <svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 11v5M12 7.6v.2"/></svg>
+            </button>
+            <button class="icon-btn" id="btnMute" title="Без звука" aria-label="Без звука">
+              <svg viewBox="0 0 24 24"><path d="M5 9v6h4l5 4V5L9 9H5z"/><path d="m18 9 3 6M21 9l-3 6"/></svg>
+            </button>
+          </div>
+        </header>
+
+        <div class="chat-search" id="chatSearch" hidden>
+          <input id="chatSearchInput" type="search" placeholder="Найти сообщение…" aria-label="Поиск в чате" autocomplete="off">
+          <span class="chat-search-count" id="chatSearchCount"></span>
+          <button class="icon-btn" id="chatSearchClose" aria-label="Закрыть поиск">
+            <svg viewBox="0 0 24 24"><path d="M6 6l12 12M18 6 6 18"/></svg>
+          </button>
+        </div>
+
+        <div class="pin-banner" id="pinBanner" hidden></div>
+        <div class="messages" id="messages" role="log" aria-live="polite"></div>
+
+        <div class="typing" id="typing" hidden>
+          <span class="typing-dots"><i></i><i></i><i></i></span>
+          <span id="typingText"></span>
+        </div>
+
+        <footer class="composer" id="composer">
+          <div class="attach-bar" id="attachBar" hidden>
+            <div class="attach-thumb" id="attachThumb"></div>
+            <div class="attach-info"><b id="attachName"></b><span id="attachSub"></span></div>
+            <button type="button" class="icon-btn" id="attachCancel" aria-label="Убрать вложение">
+              <svg viewBox="0 0 24 24"><path d="M6 6l12 12M18 6 6 18"/></svg>
+            </button>
+          </div>
+          <div class="reply-bar" id="replyBar" hidden>
+            <div class="reply-bar-text"><b id="replyAuthor"></b><span id="replyPreview"></span></div>
+            <button type="button" class="icon-btn" id="replyCancel" aria-label="Отменить ответ">
+              <svg viewBox="0 0 24 24"><path d="M6 6l12 12M18 6 6 18"/></svg>
+            </button>
+          </div>
+          <div class="rec-bar" id="recBar" hidden>
+            <span class="rec-dot" aria-hidden="true"></span>
+            <span class="rec-time" id="recTime">0:00</span>
+            <span class="rec-hint" id="recHint">Идёт запись…</span>
+            <button type="button" class="btn ghost sm" id="recCancel">Отмена</button>
+            <button type="button" class="btn green sm" id="recSend">Отправить</button>
+          </div>
+          <div class="composer-bar panel">
+            <button class="icon-btn" id="btnEmoji" title="Эмодзи" aria-label="Эмодзи">
+              <svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M8.5 14.5a4.5 4.5 0 0 0 7 0M9 9.5h.01M15 9.5h.01"/></svg>
+            </button>
+            <textarea id="msgInput" rows="1" placeholder="Сообщение…" aria-label="Текст сообщения" maxlength="4096"></textarea>
+            <button class="icon-btn" id="btnAttach" title="Прикрепить файл" aria-label="Прикрепить файл">
+              <svg viewBox="0 0 24 24"><path d="M20 11.5 12 19.5a5 5 0 0 1-7-7l8.5-8.5a3.3 3.3 0 0 1 4.7 4.7L9.7 17.2a1.6 1.6 0 0 1-2.3-2.3L15 7.4"/></svg>
+            </button>
+            <button class="icon-btn" id="btnVoice" title="Голосовое сообщение" aria-label="Голосовое сообщение">
+              <svg viewBox="0 0 24 24"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5 11a7 7 0 0 0 14 0M12 18v3M8.5 21h7"/></svg>
+            </button>
+            <button class="send-btn" id="btnSend" title="Отправить" aria-label="Отправить">
+              <svg viewBox="0 0 24 24"><path d="M3 11.5 21 3l-8.5 18-2.3-7.2L3 11.5z"/></svg>
+            </button>
+          </div>
+          <div class="emoji-panel panel" id="emojiPanel" hidden role="dialog" aria-label="Выбор эмодзи"></div>
+          <div class="attach-menu panel" id="attachMenu" hidden role="menu" aria-label="Что прикрепить">
+            <button type="button" class="attach-item" data-attach="photo" role="menuitem">
+              <span class="attach-ico"><svg viewBox="0 0 24 24"><rect x="3.5" y="5" width="17" height="14" rx="3.5"/><circle cx="9" cy="10" r="1.7"/><path d="m4.5 17 5-4.5 4 3.5 2.5-2 3.5 3.2"/></svg></span>
+              <span class="attach-txt"><b>Фото</b><span>Картинка из галереи с подписью</span></span>
+            </button>
+            <button type="button" class="attach-item" data-attach="file" role="menuitem">
+              <span class="attach-ico"><svg viewBox="0 0 24 24"><path d="M20 11.5 12 19.5a5 5 0 0 1-7-7l8.5-8.5a3.3 3.3 0 0 1 4.7 4.7L9.7 17.2a1.6 1.6 0 0 1-2.3-2.3L15 7.4"/></svg></span>
+              <span class="attach-txt"><b>Файл</b><span>Документ до 8 МБ</span></span>
+            </button>
+            <button type="button" class="attach-item" data-attach="poll" role="menuitem">
+              <span class="attach-ico"><svg viewBox="0 0 24 24"><path d="M5 20V10M12 20V4M19 20v-7"/></svg></span>
+              <span class="attach-txt"><b>Опрос</b><span>Вопрос и варианты ответа</span></span>
+            </button>
+          </div>
+        </footer>
+      </section>
+
+      <section class="city-view" id="cityView" hidden>
+        <header class="city-head">
+          <div class="city-head-text">
+            <div class="city-name">Погода и автобусы</div>
+            <div class="city-sub">Выберите город и улицу — прогноз и расписание</div>
+          </div>
+          <select class="city-select" id="citySelect" aria-label="Город"></select>
+          <button class="icon-btn" id="cityRefresh" title="Обновить" aria-label="Обновить">
+            <svg viewBox="0 0 24 24"><path d="M20 12a8 8 0 1 1-2.3-5.6"/><path d="M20 4v5h-5"/></svg>
+          </button>
+        </header>
+        <div class="city-body">
+          <aside class="street-picker">
+            <input id="streetSearch" type="search" placeholder="Поиск улицы…" autocomplete="off" aria-label="Поиск улицы">
+            <div class="street-list" id="streetList"></div>
+          </aside>
+          <div class="street-detail" id="streetDetail"></div>
+        </div>
+      </section>
+
+      <section class="settings-view" id="settingsView" hidden>
+        <header class="settings-head">
+          <button class="icon-btn settings-back" id="settingsBack" aria-label="Назад к настройкам">
+            <svg viewBox="0 0 24 24"><path d="M15 5 8 12l7 7"/></svg>
+          </button>
+          <div class="settings-title" id="settingsTitle">Настройки</div>
+        </header>
+        <div class="settings-body" id="settingsBody"></div>
+      </section>
+    </main>
+
+    <aside class="info panel" id="infoPanel" aria-label="Информация о чате" hidden></aside>
+  </div>
+</div>
+
+<div class="modal" id="modal" hidden role="dialog" aria-modal="true">
+  <div class="modal-backdrop" data-close="1"></div>
+  <div class="modal-card" id="modalCard" role="document">
+    <button class="modal-x icon-btn" id="modalClose" aria-label="Закрыть">
+      <svg viewBox="0 0 24 24"><path d="M6 6l12 12M18 6 6 18"/></svg>
+    </button>
+    <div class="modal-body" id="modalBody"></div>
+  </div>
+</div>
+
+<div class="call" id="call" hidden role="dialog" aria-modal="true" aria-label="Аудиозвонок">
+  <div class="call-card panel">
+    <div class="call-avatar" id="callAvatar"></div>
+    <div class="call-name" id="callName"></div>
+    <div class="call-status" id="callStatus">Соединение…</div>
+    <canvas class="call-wave" id="callWave" width="520" height="70"></canvas>
+    <div class="call-actions" id="callActions">
+      <button class="call-btn mute" id="callMute" title="Микрофон" aria-label="Микрофон">
+        <svg viewBox="0 0 24 24"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5 11a7 7 0 0 0 14 0M12 18v3"/></svg>
+      </button>
+      <button class="call-btn end" id="callEnd" title="Завершить" aria-label="Завершить звонок">
+        <svg viewBox="0 0 24 24"><path d="M4 14c4-3.5 12-3.5 16 0l-2 3-4-1.5v-2.2a10 10 0 0 0-4 0v2.2L6 17l-2-3z"/></svg>
+      </button>
+      <button class="call-btn" id="callSpeaker" title="Громкая связь" aria-label="Громкая связь">
+        <svg viewBox="0 0 24 24"><path d="M5 9v6h4l5 4V5L9 9H5zM17 9a4 4 0 0 1 0 6"/></svg>
+      </button>
+    </div>
+    <div class="call-actions" id="callIncoming" style="display:none">
+      <button class="call-btn end" id="callDecline" title="Отклонить" aria-label="Отклонить звонок">
+        <svg viewBox="0 0 24 24"><path d="M4 14c4-3.5 12-3.5 16 0l-2 3-4-1.5v-2.2a10 10 0 0 0-4 0v2.2L6 17l-2-3z"/></svg>
+      </button>
+      <button class="call-btn accept" id="callAccept" title="Принять" aria-label="Принять звонок">
+        <svg viewBox="0 0 24 24"><path d="M5 4.5c1-.6 2.2-.3 2.9.7l1.5 2.2c.6.9.5 2-.3 2.8l-.9.9c.8 1.7 2.2 3.1 3.9 3.9l.9-.9c.8-.8 1.9-.9 2.8-.3l2.2 1.5c1 .7 1.3 1.9.7 2.9l-.7 1.2c-.8 1.4-2.4 2-4 1.6C9.6 20.4 5.6 16.4 3.6 10.1 3.2 8.5 3.8 6.9 5.2 6.1L5 4.5z"/></svg>
+      </button>
+    </div>
+    <div class="call-note" id="callNote">Голос передаётся напрямую через WebRTC (нужен микрофон у обоих).</div>
+  </div>
+</div>
+
+<div class="auth" id="authScreen" hidden>
+  <div class="auth-card" id="authCard">
+    <div class="auth-logo-text" aria-label="Telegram You">TG You</div>
+    <div id="authBody"></div>
+  </div>
+  <div class="sms-pop" id="smsPop" hidden>
+    <div class="sms-pop-head">Сообщение · сейчас</div>
+    <div class="sms-pop-body"><b>Telegram You</b><span id="smsText"></span></div>
+  </div>
+</div>
+
+<div class="ctx-menu" id="ctxMenu" hidden role="menu" aria-label="Действия с сообщением"></div>
+<div class="toast" id="toast" role="status" aria-live="polite"></div>
+<input type="file" id="fileInput" hidden>
+
+<div class="net-gate" id="netGate" hidden role="alert" aria-live="assertive">
+  <div class="net-gate-text" id="netGateText">TG You</div>
+  <div class="net-gate-sub" id="netGateSub">Подключение к онлайн-сети…</div>
+</div>
+
+<script src="assets/vendor/mqtt.min.js"></script>
+<script src="app.js"></script>
+</body>
+</html>

@@ -24,6 +24,14 @@
 - **Settings**: themes (dark, light, Ocean, Sunset), accent colours, notifications, privacy, security, data.
 - **Saved messages** — personal notes.
 
+### What's new in 2.12
+
+- **iOS (iPhone and iPad).** TG You works as a PWA: open `https://abdulahha15-tech.github.io/TelegramYou/app/` in Safari → Share → Add to Home Screen. It opens full-screen and supports chats, contacts, phone search, weather, photos and calls; call audio is unlocked after the first tap on the call screen.
+- **In-app update check.** The app learns about new versions from `version.json` on GitHub Pages: on Android a banner "Доступна версия … — Скачать APK" appears at the top of the chat list, and Settings → About has a "Проверить обновления" button.
+- **PC ↔ phone calls.** After a network drop the app reconnects to the same MQTT broker (switching to the fallback only after three failures in a row) and returns from the fallback to the primary broker every 2 minutes, so both devices end up in the same network again.
+- **Photos.** Lazy image loading removed; if a photo fails to load, a clear placeholder is shown instead of the "Фото" alt text.
+- **Android:** updates are installed from the in-app banner or the new APK (Android does not update apps automatically).
+
 ### What's new in 2.11
 
 - **Call log entries are the same for both sides.** "Call declined", "Call cancelled" and "Call ended · 0:05" appear in the chat for both the caller and the callee. If the caller cancels, the callee stops ringing and sees "Call cancelled".
@@ -133,6 +141,16 @@ The release includes `TelegramYou-android.apk` — the same TG You online experi
 3. Launch "Telegram You" from the home screen — the app is online-only, just like the Windows build.
 
 Android sources live in [`android`](android): `src\com\telegramyou\app\MainActivity.java` (WebView shell with file picker and microphone support), `AndroidManifest.xml`, resources and `android\build-apk.ps1` (requires Android SDK build-tools 34, platform android-34 and JDK 21). On narrow screens navigation moves to a bottom bar.
+
+### iOS version (iPhone and iPad)
+
+No separate iOS file is needed: TG You runs as a PWA — a web app that installs to the home screen and opens full-screen.
+
+1. Open <https://abdulahha15-tech.github.io/TelegramYou/app/> in **Safari** on an iPhone or iPad.
+2. Tap Share → Add to Home Screen → Add.
+3. Open TG You from the home screen and sign in by phone number: if the account already exists on the desktop, the code arrives in the "Security" chat there.
+
+Chats, contacts, phone search, weather, photos and calls work (the microphone permission is requested on the first call). Call audio is unlocked after the first tap on the call screen. Data is stored on the device (localStorage). PWA sources live in [`docs/app`](docs/app), with `manifest.webmanifest` and the `sw.js` service worker.
 
 ## How it works
 

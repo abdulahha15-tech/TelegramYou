@@ -105,15 +105,16 @@ footer .links { display: flex; gap: 18px; flex-wrap: wrap; }
   <section class="hero">
     <div class="wrap">
       <div>
-        <span class="badge-pill"><i></i>Онлайн-мессенджер для Windows и Android · версия 2.11</span>
+        <span class="badge-pill"><i></i>Онлайн-мессенджер для Windows, Android и iOS · версия 2.12</span>
         <h1>Мессенджер, который всегда онлайн</h1>
-        <p class="lead">TG You — лёгкий онлайн-мессенджер для Windows и Android: находите людей по номеру телефона, переписывайтесь через интернет в реальном времени и смотрите погоду с расписанием автобусов. Без установки на ПК и без регистрации по SMS.</p>
+        <p class="lead">TG You — лёгкий онлайн-мессенджер для Windows, Android и iPhone/iPad: находите людей по номеру телефона, переписывайтесь через интернет в реальном времени и смотрите погоду с расписанием автобусов. Без установки на ПК и без регистрации по SMS.</p>
         <div class="cta">
           <a class="btn coral" href="https://github.com/abdulahha15-tech/TelegramYou/releases/latest/download/TelegramYou-portable.zip">Скачать для Windows <small>· 1,3 МБ</small></a>
           <a class="btn" href="https://github.com/abdulahha15-tech/TelegramYou/releases/latest/download/TelegramYou-android.apk">Скачать для Android <small>· APK 1,3 МБ</small></a>
+          <a class="btn" href="app/">Открыть на iPhone и iPad <small>· Safari</small></a>
           <a class="btn ghost" href="https://github.com/abdulahha15-tech/TelegramYou" target="_blank" rel="noopener">Исходный код на GitHub</a>
         </div>
-        <div class="meta">Windows 10/11 · Microsoft Edge, Chrome, Opera, Firefox и др. · Android 7+ (APK) · работает только при наличии интернета</div>
+        <div class="meta">Windows 10/11 · Microsoft Edge, Chrome, Opera, Firefox и др. · Android 7+ (APK) · iOS 15+ (Safari, «На экран Домой») · работает только при наличии интернета</div>
       </div>
       <div class="shot-frame">
         <img src="shot-main.png" alt="Интерфейс TG You: список чатов, вкладки Все / Новые / Группы и переписка" width="1440" height="818">
@@ -163,8 +164,8 @@ footer .links { display: flex; gap: 18px; flex-wrap: wrap; }
         </div>
         <div class="card">
           <div class="ico"><svg viewBox="0 0 24 24"><path d="M12 3v18M3 12h18"/><path d="M7 7l10 10M17 7 7 17"/></svg></div>
-          <h3>Новое в 2.11</h3>
-          <p><b>Версия 2.11 — про звонки и фото.</b> Отметки о звонке теперь одинаковые у обоих участников: «Звонок отклонён», «Звонок отменён» (если звонящий передумал — у собеседника перестаёт звонить) и «Звонок завершён · 0:05». В звонке ПК↔телефон звук стал надёжнее: добавлены STUN-серверы, принимающий больше не теряет сетевые кандидаты, а звук собеседника воспроизводится через элемент на странице — это важно для Android. Если система заблокировала автозвук или микрофон недоступен, приложение прямо об этом пишет. Фото из «Избранного» с ПК теперь доходит до телефона: перед отправкой оно подгоняется под лимит сети, на телефоне открывается на весь экран по нажатию, а если файл не передался — вместо пустой картинки честная заглушка. На Android разрешение на микрофон спрашивается сразу при запуске.</p>
+          <h3>Новое в 2.12</h3>
+          <p><b>Версия 2.12 — iOS и надёжность.</b> Появилась версия для iPhone и iPad: TG You ставится на экран «Домой» из Safari как веб-приложение (PWA) — чаты, контакты, погода, фото, звонки. В приложении теперь своя проверка обновлений: на Android при выходе новой версии вверху появляется баннер «Скачать APK», в настройках — кнопка «Проверить обновления». Звонок ПК↔телефон: устройства больше не расходятся по разным MQTT-брокерам после обрыва сети — переподключение идёт к тому же брокеру, а с запасного приложение само возвращается на основной; звук звонка на iPhone включается после первого касания экрана звонка. Фото: убрана ленивая загрузка, а если картинка всё же не загрузилась — вместо надписи «Фото» показывается понятная заглушка. Исправлена перезагрузка страницы обновлений и мелочи по стабильности.</p>
         </div>
       </div>
     </div>
@@ -178,6 +179,18 @@ footer .links { display: flex; gap: 18px; flex-wrap: wrap; }
         <div class="step"><b>Скачайте архив</b><span>Распакуйте в любую папку и запустите <b>TelegramYou.exe</b>. Нужны Windows 10/11 и любой браузер: Edge, Chrome, Opera, Firefox и др.</span></div>
         <div class="step"><b>Войдите по номеру</b><span>Новый номер — сразу создание аккаунта с именем и @username. Уже зарегистрированный — код придёт в официальный чат «Безопасность».</span></div>
         <div class="step"><b>Найдите человека</b><span>Введите номер телефона в поиске, откройте чат и напишите. Пока собеседник онлайн — ответ придёт мгновенно.</span></div>
+      </div>
+    </div>
+  </section>
+
+  <section id="ios">
+    <div class="wrap">
+      <h2>iPhone и iPad (iOS)</h2>
+      <p class="sub">Отдельный файл для iOS не нужен: TG You устанавливается как веб-приложение (PWA) за три шага.</p>
+      <div class="steps">
+        <div class="step"><b>Откройте сайт в Safari</b><span>На iPhone или iPad перейдите на <b>abdulahha15-tech.github.io/TelegramYou/app/</b>. Важно сделать это именно в Safari: из Chrome или другого браузера пункт «На экран „Домой“» может быть недоступен.</span></div>
+        <div class="step"><b>«Поделиться» → «На экран „Домой“»</b><span>Нажмите значок «Поделиться» (квадрат со стрелкой), пролистайте меню и выберите «На экран „Домой“», затем «Добавить». На домашнем экране появится иконка TG You.</span></div>
+        <div class="step"><b>Войдите по номеру</b><span>Откройте TG You с домашнего экрана — приложение запустится на весь экран без адресной строки. Введите свой номер: если аккаунт уже есть на компьютере, код входа придёт в чат «Безопасность» на ПК.</span></div>
       </div>
     </div>
   </section>
@@ -212,8 +225,13 @@ footer .links { display: flex; gap: 18px; flex-wrap: wrap; }
         </a>
         <a class="tile" href="https://github.com/abdulahha15-tech/TelegramYou/releases/latest/download/TelegramYou-android.apk">
           <b>TelegramYou-android.apk</b>
-          <span>Версия для Android 7+: та же переписка, контакты, погода и автообновление в приложении-обёртке. При установке разрешите установку из неизвестных источников.</span>
+          <span>Версия для Android 7+: та же переписка, контакты, погода и обновление прямо из приложения. При установке разрешите установку из неизвестных источников.</span>
           <em>Скачать · ~1,3 МБ</em>
+        </a>
+        <a class="tile" href="app/">
+          <b>Telegram You для iPhone и iPad (iOS)</b>
+          <span>Веб-приложение (PWA): откройте в Safari, нажмите «Поделиться» → «На экран „Домой“» — появится иконка, приложение откроется на весь экран и будет работать как обычное. Данные хранятся на устройстве, звонки и фото поддерживаются.</span>
+          <em>Открыть · Safari</em>
         </a>
         <a class="tile" href="https://github.com/abdulahha15-tech/TelegramYou" target="_blank" rel="noopener">
           <b>Исходный код</b>
@@ -238,7 +256,7 @@ footer .links { display: flex; gap: 18px; flex-wrap: wrap; }
 
 <footer>
   <div class="wrap">
-    <span>TG You · Telegram You 2.11 · открытый проект</span>
+    <span>TG You · Telegram You 2.12 · открытый проект</span>
     <span class="links">
       <a href="https://github.com/abdulahha15-tech/TelegramYou" target="_blank" rel="noopener">GitHub</a>
       <a href="https://github.com/abdulahha15-tech/TelegramYou/releases" target="_blank" rel="noopener">Релизы</a>

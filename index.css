@@ -514,6 +514,10 @@ body.theme-dark .folder:not(.active) { background: #E9D3FB; color: #3B1351; }
 .side-foot b { color: var(--sky); font-weight: 700; }
 .side-foot .dot { width: 8px; height: 8px; border-radius: 50%; background: #E86AA6; box-shadow: 0 0 0 3px rgba(232, 106, 166, 0.22); display: inline-block; margin-right: 6px; transition: background 0.3s var(--ease-emph), box-shadow 0.3s var(--ease-emph); }
 .side-foot .dot.on { background: #2FBF71; box-shadow: 0 0 0 3px rgba(47, 191, 113, 0.24); }
+.update-banner { display: flex; align-items: center; justify-content: space-between; gap: 10px; margin: 6px 14px 4px; padding: 10px 12px; border-radius: 16px; background: var(--card-3); color: var(--plum); font-size: 12.5px; }
+.update-banner[hidden] { display: none; }
+.update-banner-text { flex: 1; min-width: 0; }
+.update-banner-btn { flex: none; height: 34px; padding: 0 14px; border-radius: 12px; background: var(--sky); color: #fff; font-weight: 700; font-size: 12.5px; }
 
 .fab-ext { position: absolute; right: 16px; bottom: 58px; width: 58px; height: 58px; padding: 0; display: grid; place-items: center; border-radius: 20px; color: var(--coral-ink); background: var(--coral); transition: transform 0.45s var(--ease-spring), border-radius 0.4s var(--ease-spring), background 0.3s var(--ease-emph); z-index: 4; }
 .fab-ext svg { width: 24px; height: 24px; fill: none; stroke: currentColor; stroke-width: 2.4; stroke-linecap: round; transition: transform 0.45s var(--ease-spring); }
@@ -1040,3 +1044,11 @@ textarea.input { resize: vertical; min-height: 74px; line-height: 1.45; }
 .poll-opt:hover { background: var(--lilac-soft); transform: translateY(-1px); }
 .poll-opt.voted { background: var(--sky); color: #fff; }
 .poll-total { font-size: 12px; color: var(--plum-2); margin-top: 2px; }
+
+/* ---------- iOS / PWA: безопасные зоны (вырез, статус-бар, полоса жестов) ---------- */
+@supports (padding: env(safe-area-inset-top)) {
+  #app { top: env(safe-area-inset-top, 0px); left: env(safe-area-inset-left, 0px); right: env(safe-area-inset-right, 0px); }
+  .auth-card { padding-bottom: calc(26px + env(safe-area-inset-bottom, 0px)); }
+}
+body { -webkit-tap-highlight-color: transparent; }
+.auth-screen, .messages { -webkit-overflow-scrolling: touch; }

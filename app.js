@@ -4,6 +4,8 @@
 
   var $ = function (sel, root) { return (root || document).querySelector(sel); };
   var STORAGE_KEY = 'telegramyou.state.v1';
+  var APP_VERSION = '2.12';
+  var APP_UPDATE_URL = 'https://abdulahha15-tech.github.io/TelegramYou/version.json';
   /* Галочка и знак разработчика — только у @bluedibless. */
   var OWNER_USERNAMES = ['bluedibless'];
 
@@ -43,6 +45,62 @@
   function uid() { return Math.random().toString(36).slice(2, 10) + Date.now().toString(36); }
   function plural(n, a, b, c) { var m = n % 10, h = n % 100; return n + ' ' + (h > 10 && h < 20 ? c : m === 1 ? a : m > 1 && m < 5 ? b : c); }
   function rand(arr) { return arr[Math.floor(Math.random() * arr.length)]; }
+
+  /* ---------- Версия и обновления ---------- */
+  function isAndroidApp() { return /Android/i.test((typeof navigator !== 'undefined' && navigator.userAgent) || ''); }
+  function isIOS() { var ua = (typeof navigator !== 'undefined' && navigator.userAgent) || ''; return /iP(hone|ad|od)/.test(ua) || (typeof navigator !== 'undefined' && navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1); }
+  function versionNewer(a, b) {
+    var pa = String(a || '').replace(/^v/i, '').split('.').map(function (x) { return parseInt(x, 10) || 0; });
+    var pb = String(b || '').replace(/^v/i, '').split('.').map(function (x) { return parseInt(x, 10) || 0; });
+    for (var i = 0; i < Math.max(pa.length, pb.length, 3); i++) { var x = pa[i] || 0, y = pb[i] || 0; if (x > y) return true; if (x < y) return false; }
+    return false;
+  }
+  var appUpdate = { latest: '', apk: '', page: '', checked: false };
+  function updateDownloadUrl() {
+    if (isAndroidApp() && appUpdate.apk) return appUpdate.apk;
+    return appUpdate.page || 'https://github.com/abdulahha15-tech/TelegramYou/releases/latest';
+  }
+  function updateAvailable() { return !!(appUpdate.latest && versionNewer(appUpdate.latest, APP_VERSION)); }
+  function renderUpdateBanner() {
+    var b = $('#updateBanner'); if (!b) return;
+    if (!updateAvailable() || (WIN && WIN.bridge)) { b.hidden = true; return; }
+    var t = $('#updateBannerText');
+    if (t) t.textContent = 'Доступна версия ' + appUpdate.latest + ' — у вас ' + APP_VERSION;
+    var btn = $('#updateBannerBtn');
+    if (btn) btn.textContent = isAndroidApp() ? 'Скачать APK' : 'Обновить';
+    b.hidden = false;
+  }
+  function openAppUpdate() {
+    if (isAndroidApp()) {
+      var u = updateDownloadUrl();
+      toast('Скачайте APK и установите его поверх старой версии — данные и аккаунт сохранятся');
+      try { window.location.href = u; } catch (e) {}
+      return;
+    }
+    /* Браузер/PWA (в т.ч. iPhone): перезагружаем страницу — service worker подтянет свежие файлы. */
+    try {
+      if (navigator.serviceWorker && navigator.serviceWorker.getRegistrations) {
+        navigator.serviceWorker.getRegistrations().then(function (rs) { rs.forEach(function (r) { try { r.update(); } catch (e) {} }); location.reload(); }).catch(function () { location.reload(); });
+        return;
+      }
+    } catch (e) {}
+    try { location.reload(); } catch (e) {}
+  }
+  function checkAppUpdate(showResult) {
+    if (typeof fetch === 'undefined') { if (showResult) toast('Проверка обновлений недоступна'); return; }
+    fetch(APP_UPDATE_URL + '?ts=' + Date.now(), { cache: 'no-store' }).then(function (r) { return r.ok ? r.json() : null; }).then(function (j) {
+      if (!j || !j.version) { if (showResult) toast('Не удалось проверить обновления'); return; }
+      appUpdate.latest = String(j.version || '').replace(/^v/i, '');
+      appUpdate.apk = j.apk || '';
+      appUpdate.page = j.page || '';
+      appUpdate.checked = true;
+      renderUpdateBanner();
+      var note = $('#aboutUpdateNote');
+      if (note) note.textContent = updateAvailable() ? ('Доступна новая версия ' + appUpdate.latest) : ('Установлена последняя версия ' + APP_VERSION);
+      if (showResult) toast(updateAvailable() ? ('Доступна версия ' + appUpdate.latest + ' — нажмите «' + (isAndroidApp() ? 'Скачать APK' : 'Обновить') + '»') : ('У вас последняя версия ' + APP_VERSION));
+    }).catch(function () { if (showResult) toast('Нет связи с сервером обновлений'); });
+  }
+
 
   /* ---------- Хранилище ---------- */
   var store = null;
@@ -604,7 +662,7 @@
   var NET_BROKERS = ['wss://broker.hivemq.com:8884/mqtt', 'wss://broker.emqx.io:8084/mqtt'];
   var NET_NS = 'tyou/2/';
   var PRES_TTL = 65000; // присутствие считается живым, пока приходят heartbeat-ы
-  var NET = { client: null, connected: false, connecting: false, idx: 0, retryTimer: null, dirQuery: '', dirSub: null, dir: {}, usersSub: false, users: {}, ownUser: '', seen: {}, ownDigits: '', pres: {}, presSub: false, typSent: 0, typTimers: {}, ch: {}, ownChans: {} };
+  var NET = { client: null, connected: false, connecting: false, idx: 0, fails: 0, retryTimer: null, dirQuery: '', dirSub: null, dir: {}, usersSub: false, users: {}, ownUser: '', seen: {}, ownDigits: '', pres: {}, presSub: false, typSent: 0, typTimers: {}, ch: {}, ownChans: {} };
   var dirPubTimer = null;
   function myDigits() { return normalizePhone(state.profile.phone); }
   function onlineModeLabel() { return NET.connected ? 'онлайн' : (navigator.onLine === false ? 'ожидание сети' : 'подключение…'); }
@@ -657,6 +715,7 @@
     client.on('connect', function () {
       if (settled) return; settled = true; clearTimeout(guard);
       NET.connecting = false; NET.connected = true;
+      NET.fails = 0;
       renderNetUi();
       onNetConnected();
     });
@@ -675,10 +734,34 @@
   }
   function netRetry() {
     if (NET.retryTimer) clearTimeout(NET.retryTimer);
-    NET.idx++;
+    /* После короткого обрыва возвращаемся на тот же брокер (чтобы устройства были в одной сети),
+       на запасной переходим только после нескольких неудач подряд. */
+    NET.fails = (NET.fails || 0) + 1;
+    if (NET.fails >= 3) { NET.idx++; NET.fails = 0; }
     if (typeof navigator !== 'undefined' && navigator.onLine === false) { renderNetUi(); return; }
     NET.retryTimer = setTimeout(netConnect, 2500);
   }
+  /* Если устройство сидит на запасном брокере, раз в 2 минуты проверяем основной и возвращаемся на него,
+     как только он доступен: так ПК и телефон снова оказываются в одной сети. */
+  function probePrimaryBroker() {
+    if (!NET.connected || !NET.client || !NET.idx || (NET.idx % NET_BROKERS.length) === 0) return;
+    if (typeof mqtt === 'undefined') return;
+    try {
+      var t = mqtt.connect(NET_BROKERS[0], { clientId: 'ty_p_' + Math.random().toString(36).slice(2, 10), clean: true, keepalive: 20, reconnectPeriod: 0, connectTimeout: 7000, protocolVersion: 4 });
+      var done = false;
+      var tm = setTimeout(function () { if (!done) { done = true; try { t.end(true); } catch (e) {} } }, 8000);
+      t.on('connect', function () {
+        if (done) return; done = true; clearTimeout(tm);
+        try { t.end(true); } catch (e) {}
+        if (NET.connected && NET.idx && (NET.idx % NET_BROKERS.length) !== 0) {
+          NET.idx = 0; NET.fails = 0;
+          try { NET.client.end(false); } catch (e) {}
+        }
+      });
+      t.on('error', function () { if (!done) { done = true; clearTimeout(tm); try { t.end(true); } catch (e) {} } });
+    } catch (e) {}
+  }
+  if (typeof setInterval !== 'undefined') { setInterval(probePrimaryBroker, 120000); }
   function netDisconnect() {
     if (NET.retryTimer) { clearTimeout(NET.retryTimer); NET.retryTimer = null; }
     var c = NET.client; NET.client = null; NET.connected = false; NET.connecting = false;
@@ -1657,7 +1740,7 @@
       }
     }
     if (m.type === 'photo') {
-      if (m.file) html += '<div class="b-photo"><img src="' + esc(m.file) + '" alt="Фото" loading="lazy"></div>';
+      if (m.file) html += '<div class="b-photo"><img src="' + esc(m.file) + '" alt="Фото"></div>';
       else html += '<div class="b-photo-missing">Фото не передалось на это устройство — файл не дошёл с другого устройства</div>';
       if (m.caption) html += '<div class="b-text">' + fmtText(m.caption) + '</div>';
     } else if (m.type === 'file') {
@@ -2584,18 +2667,45 @@
     if (n && callState.active) n.textContent = text || '';
   }
 
+  /* ---------- Аудио-контекст: на iOS/Android звук разрешён только после касания экрана ---------- */
+  var sharedAC = null;
+  function ensureAudioUnlocked() {
+    try {
+      var AC = window.AudioContext || window.webkitAudioContext;
+      if (!AC) return;
+      if (!sharedAC) sharedAC = new AC();
+      if (sharedAC.state === 'suspended' && sharedAC.resume) { try { sharedAC.resume(); } catch (e) {} }
+      /* тихий короткий щелчок, чтобы система «разрешила» контекст для будущих звонков */
+      var o = sharedAC.createOscillator(), g = sharedAC.createGain();
+      g.gain.value = 0.0001;
+      o.connect(g); g.connect(sharedAC.destination);
+      o.start(); o.stop(sharedAC.currentTime + 0.03);
+    } catch (e) {}
+  }
+  function ringContext() {
+    var AC = window.AudioContext || window.webkitAudioContext;
+    if (!AC) return null;
+    ensureAudioUnlocked();
+    if (sharedAC) {
+      if (sharedAC.state === 'suspended' && sharedAC.resume) { try { sharedAC.resume(); } catch (e) {} }
+      callState.ringOwn = false;
+      return sharedAC;
+    }
+    callState.ringOwn = true;
+    return new AC();
+  }
   function stopRingTone() {
     if (callState.ringTimer) { clearInterval(callState.ringTimer); callState.ringTimer = null; }
-    if (callState.ringGain) { try { callState.ringGain.gain.value = 0; } catch (e) {} }
-    if (callState.ringCtx) { try { callState.ringCtx.close(); } catch (e) {} callState.ringCtx = null; callState.ringGain = null; }
+    if (callState.ringGain) { try { callState.ringGain.gain.value = 0; callState.ringGain.disconnect(); } catch (e) {} callState.ringGain = null; }
+    if (callState.ringCtx && callState.ringOwn) { try { callState.ringCtx.close(); } catch (e) {} }
+    callState.ringCtx = null; callState.ringOwn = false;
   }
   function startRingTone() {
     stopRingTone();
-    var AC = window.AudioContext || window.webkitAudioContext;
-    if (!AC) return;
     try {
-      callState.ringCtx = new AC();
-      var ctx = callState.ringCtx;
+      var ctx = ringContext();
+      if (!ctx) return;
+      callState.ringCtx = ctx;
       callState.ringGain = ctx.createGain();
       callState.ringGain.gain.value = 0.9;
       callState.ringGain.connect(ctx.destination);
@@ -2749,6 +2859,7 @@
   }
   function ensureNotifyPermission() {
     try {
+      if (isIOS()) return; /* в iOS-браузере/ PWA без web-push системные веб-уведомления не работают */
       if (state.profile.settings && state.profile.settings.desktopNotify === false) return;
       if (typeof Notification === 'undefined' || Notification.permission !== 'default' || !Notification.requestPermission) return;
       var pr = Notification.requestPermission();
@@ -2794,11 +2905,10 @@
   }
   function startOutgoingTone() {
     // гудки вызова (425 Гц с паузами)
-    var AC = window.AudioContext || window.webkitAudioContext;
-    if (!AC) return;
     try {
-      callState.ringCtx = new AC();
-      var ctx = callState.ringCtx;
+      var ctx = ringContext();
+      if (!ctx) return;
+      callState.ringCtx = ctx;
       callState.ringGain = ctx.createGain(); callState.ringGain.gain.value = 0.9; callState.ringGain.connect(ctx.destination);
       var beep = function () {
         if (!callState.ringCtx) return;
@@ -3248,9 +3358,11 @@
     if (page === 'about') {
       return '<div class="set-card"><h4>О программе</h4>' +
         '<div class="info-row"><span>Приложение</span><span>Telegram You</span></div>' +
-        '<div class="info-row"><span>Версия</span><span>2.11</span></div>' +
+        '<div class="info-row"><span>Версия</span><span>' + APP_VERSION + (isAndroidApp() ? ' · Android' : (isIOS() ? ' · iOS' : '')) + '</span></div>' +
         '<div class="info-row"><span>Режим</span><span id="aboutNetMode">' + onlineModeLabel() + '</span></div>' +
         '<div class="info-row"><span>Погода</span><span>Open-Meteo</span></div>' +
+        '<div class="field" style="margin:10px 0 0"><button type="button" class="btn ghost sm" id="setCheckUpdate">Проверить обновления</button></div>' +
+        '<p class="set-note" id="aboutUpdateNote" style="margin-top:6px"></p>' +
         '<p class="set-note" style="margin-top:8px">Онлайн-мессенджер в стиле Material 3 Expressive. Работает только через интернет: сообщения, поиск людей по номеру телефона и прогноз погоды идут в реальном времени.</p></div>';
     }
     var initial = (state.profile.name || 'Г').charAt(0).toUpperCase();
@@ -3420,6 +3532,7 @@
       }
       if (e.target.closest('#setBackupExport')) { exportBackup(); return; }
       if (e.target.closest('#setBackupImport')) { var bf = $('#setBackupFile'); if (bf) bf.click(); return; }
+      if (e.target.closest('#setCheckUpdate')) { checkAppUpdate(true); return; }
       if (e.target.closest('#setLogout')) {
         if (!window.confirm('Выйти из аккаунта? Потребуется снова войти по номеру телефона.')) return;
         accSaveCurrent();
@@ -4356,6 +4469,8 @@
   /* ---------- События ---------- */
   function bind() {
     bindSettingsTab();
+    var ub = $('#updateBannerBtn');
+    if (ub) ub.addEventListener('click', openAppUpdate);
     listEl.addEventListener('click', function (e) {
       var mhit = e.target.closest('.msg-hit');
       if (mhit) {
@@ -4608,6 +4723,18 @@
       }
     });
 
+    /* Если картинка фото не загрузилась (файл не дошёл или повреждён) — показываем текстовую заглушку вместо «Фото». */
+    msgEl.addEventListener('error', function (e) {
+      var img = e.target;
+      if (!img || img.tagName !== 'IMG' || !img.closest) return;
+      var box = img.closest('.b-photo');
+      if (!box || !box.parentNode) return;
+      var ph = document.createElement('div');
+      ph.className = 'b-photo-missing';
+      ph.textContent = 'Фото не отобразилось — файл не дошёл с другого устройства';
+      box.parentNode.replaceChild(ph, box);
+    }, true);
+
     msgEl.addEventListener('dblclick', function (e) {
       var node = e.target.closest('.msg');
       if (!node) return;
@@ -4664,6 +4791,8 @@
 
     // Звонок
     $('#callEnd').addEventListener('click', endCall);
+    /* Касание экрана звонка разблокирует звук (iOS/Android) и возобновляет воспроизведение, если система его приостановила. */
+    $('#call').addEventListener('click', function () { ensureAudioUnlocked(); if (callState.audio) playRemoteAudio(); });
     var callAcceptEl = $('#callAccept');
     if (callAcceptEl) callAcceptEl.addEventListener('click', acceptCall);
     var callDeclineEl = $('#callDecline');
@@ -5612,8 +5741,20 @@
 
   window.addEventListener('pointerdown', function () { LOCK.last = Date.now(); }, true);
   window.addEventListener('pointerdown', ensureNotifyPermission, { once: true });
+  /* iOS/Android: первый жест разблокирует звук для будущих звонков и уведомлений. */
+  window.addEventListener('pointerdown', function () { ensureAudioUnlocked(); }, { capture: true, passive: true });
+  window.addEventListener('touchstart', function () { ensureAudioUnlocked(); }, { capture: true, passive: true });
+  window.addEventListener('click', function () { ensureAudioUnlocked(); }, { capture: true, passive: true });
+  /* PWA (iOS/Android/браузер): service worker кэширует оболочку, чтобы приложение открывалось из «Домой» как обычное. */
+  try {
+    if (typeof navigator !== 'undefined' && 'serviceWorker' in navigator && /^https?:$/.test(location.protocol)) {
+      navigator.serviceWorker.register('sw.js').catch(function () {});
+    }
+  } catch (e) {}
   window.addEventListener('keydown', function () { LOCK.last = Date.now(); }, true);
   if (state.profile.loggedIn) ensureNotifyPermission();
+  setTimeout(function () { checkAppUpdate(false); }, 4000);
+  setInterval(function () { if (state.profile.loggedIn && document.visibilityState !== 'hidden') checkAppUpdate(false); }, 3600000);
   setInterval(function () {
     if (!state.profile.loggedIn || LOCK.locked || !passcodeOn()) return;
     var Sl = state.profile.settings || {};

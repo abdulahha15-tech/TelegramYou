@@ -49,6 +49,9 @@ New-Item -ItemType Directory -Path (Join-Path $dist 'www\assets') -Force | Out-N
 Copy-Item (Join-Path $root 'index.html') (Join-Path $dist 'www') -Force
 Copy-Item (Join-Path $root 'index.css') (Join-Path $dist 'www') -Force
 Copy-Item (Join-Path $root 'app.js') (Join-Path $dist 'www') -Force
+foreach ($pwaFile in @('manifest.webmanifest', 'sw.js')) {
+  if (Test-Path (Join-Path $root $pwaFile)) { Copy-Item (Join-Path $root $pwaFile) (Join-Path $dist 'www') -Force }
+}
 Get-ChildItem (Join-Path $root 'assets') -File | ForEach-Object { Copy-Item $_.FullName -Destination (Join-Path $dist 'www\assets') -Force }
 $fontsSrc = Join-Path $root 'assets\fonts'
 if (Test-Path $fontsSrc) {
@@ -77,7 +80,7 @@ Remove-Item $bundle -Force
 Write-Host ("TelegramYou.exe: {0} KB" -f [math]::Round((Get-Item $outExe).Length / 1KB))
 
 $readme = @"
-Telegram You 2.11 - tvoj messendzher v stile Material 3 Expressive
+Telegram You 2.12 - tvoj messendzher v stile Material 3 Expressive
 ================================================================
 Zapusk: TelegramYou.exe (otkroet okno prilozheniya-bez-ramok cherez Microsoft Edge).
 Trebuet Windows 10/11 i ustanovlennyj Microsoft Edge (est v sisteme po umolchaniyu).

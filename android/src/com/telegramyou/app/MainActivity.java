@@ -26,6 +26,7 @@ public class MainActivity extends Activity {
     private WebView web;
     private ValueCallback<Uri[]> fileCallback;
     private PermissionRequest pendingPerm;
+    private boolean audioReqPending = false;
 
     /* Мост «страница → Android»: сообщает номер аккаунта для фоновой службы уведомлений. */
     public class TyBridge {
@@ -146,7 +147,13 @@ public class MainActivity extends Activity {
                             if (checkSelfPermission(Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) {
                                 if (pendingPerm != null) { try { pendingPerm.deny(); } catch (Exception e) { } }
                                 pendingPerm = request;
-                                requestPermissions(new String[] { Manifest.permission.RECORD_AUDIO }, REQ_AUDIO);
+                                /* Если системный диалог микрофона уже открыт (запросили при старте) — не вызываем
+                                   requestPermissions повторно: Android отменит первый запрос и getUserMedia получит отказ.
+                                   Разрешение выдадим в onRequestPermissionsResult, когда пользователь ответит. */
+                                if (!audioReqPending) {
+                                    audioReqPending = true;
+                                    requestPermissions(new String[] { Manifest.permission.RECORD_AUDIO }, REQ_AUDIO);
+                                }
                                 return;
                             }
                             grantAudio(request);
@@ -167,19 +174,31 @@ public class MainActivity extends Activity {
         });
 
         setContentView(web);
-        // Разрешение на микрофон просим сразу при запуске, чтобы к первому звонку/записи голосового оно уже было выдано.
-        if (checkSelfPermission(Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) {
-            requestPermissions(new String[] { Manifest.permission.RECORD_AUDIO }, REQ_AUDIO);
-        }
-        /* Android 13+: без разрешения на уведомления звонок и сообщения в фоне не покажутся. */
-        if (Build.VERSION.SDK_INT >= 33 && checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) {
-            requestPermissions(new String[] { Manifest.permission.POST_NOTIFICATIONS }, REQ_NOTIF);
-        }
         CallService.restoreAndStart(this);
+        requestStartupPermissions();
         if (savedInstanceState == null) {
             web.loadUrl("file:///android_asset/www/index.html");
         } else {
             web.restoreState(savedInstanceState);
+        }
+    }
+
+    /* Android показывает только один системный диалог разрешений за раз: второй вызов requestPermissions
+       во время первого отменяется. Поэтому сначала просим микрофон (чтобы к звонку разрешение уже было),
+       а уведомления — отдельно, после ответа на диалог микрофона. */
+    private void requestStartupPermissions() {
+        if (checkSelfPermission(Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) {
+            audioReqPending = true;
+            requestPermissions(new String[] { Manifest.permission.RECORD_AUDIO }, REQ_AUDIO);
+            return;
+        }
+        requestNotifPermissionIfNeeded();
+    }
+
+    private void requestNotifPermissionIfNeeded() {
+        /* Android 13+: без разрешения на уведомления звонок и сообщения в фоне не покажутся. */
+        if (Build.VERSION.SDK_INT >= 33 && checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) {
+            try { requestPermissions(new String[] { Manifest.permission.POST_NOTIFICATIONS }, REQ_NOTIF); } catch (Exception e) { }
         }
     }
 
@@ -205,6 +224,7 @@ public class MainActivity extends Activity {
     @Override
     public void onRequestPermissionsResult(int requestCode, String[] permissions, int[] grantResults) {
         if (requestCode == REQ_AUDIO) {
+            audioReqPending = false;
             PermissionRequest pr = pendingPerm;
             pendingPerm = null;
             if (pr != null) {
@@ -214,6 +234,7 @@ public class MainActivity extends Activity {
                     try { pr.deny(); } catch (Exception e) { }
                 }
             }
+            requestNotifPermissionIfNeeded();
             return;
         }
         super.onRequestPermissionsResult(requestCode, permissions, grantResults);

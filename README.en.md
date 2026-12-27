@@ -24,6 +24,13 @@
 - **Settings**: themes (dark, light, Ocean, Sunset), accent colours, notifications, privacy, security, data.
 - **Saved messages** — personal notes.
 
+### What's new in 2.14
+
+- **Call microphone on Android.** Pressing Call no longer opens the microphone twice at the same time (the second parallel request made Android WebView fail with "microphone busy"). If the microphone has not been released after the previous call yet, capture retries automatically after a short pause — in calls and voice messages alike.
+- **Notifications on Android 13+.** The notification permission is now requested separately, after the microphone dialog (previously two requests in a row cancelled the notification dialog, so background call and message notifications never appeared).
+- **Clearer microphone errors on phones.** Android and iPhone no longer show Windows settings hints: error texts are now platform-specific.
+- **Android:** updates are installed from the in-app banner or the new APK `TelegramYou-android.apk` (Android does not update apps automatically).
+
 ### What's new in 2.13
 
 - **Android notifications.** A background service listens for incoming calls and messages. When someone calls your account from the desktop app (or another device) or a message arrives, the phone shows a system notification: "Incoming call" (with the caller's name, tap opens the app) or a message card with sender and text — even when the app is minimised or closed. On Android 13+ allow notifications on first launch. While the app is open no notifications are shown; call notifications disappear when the call ends or is declined.

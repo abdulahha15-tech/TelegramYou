@@ -168,7 +168,7 @@ namespace TelegramYouLauncher
             catch (Exception ex) { UpdLog("EnsureWindowsNotifications ERR " + ex.Message); }
         }
 
-        private const string AppVersion = "2.13";
+        private const string AppVersion = "2.14";
         private const string UpdateRepo = "abdulahha15-tech/TelegramYou";
         private static string UpdateDir { get { return Path.Combine(LocalAppData, "TelegramYou", "update"); } }
 

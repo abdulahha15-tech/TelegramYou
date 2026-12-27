@@ -4,7 +4,7 @@
 
   var $ = function (sel, root) { return (root || document).querySelector(sel); };
   var STORAGE_KEY = 'telegramyou.state.v1';
-  var APP_VERSION = '2.13';
+  var APP_VERSION = '2.14';
   var APP_UPDATE_URL = 'https://abdulahha15-tech.github.io/TelegramYou/version.json';
   /* Галочка и знак разработчика — только у @bluedibless. */
   var OWNER_USERNAMES = ['bluedibless'];
@@ -2586,9 +2586,19 @@
   }
   function micErrorText(err) {
     var n = (err && err.name) || '';
-    if (n === 'NotAllowedError' || n === 'PermissionDeniedError' || n === 'SecurityError') return 'Нет доступа к микрофону — разрешите микрофон для Telegram You в параметрах браузера и Windows (Конфиденциальность → Микрофон)';
+    var and = isAndroidApp();
+    var ios = isIOS();
+    if (n === 'NotAllowedError' || n === 'PermissionDeniedError' || n === 'SecurityError') {
+      if (and) return 'Нет доступа к микрофону — разрешите микрофон для Telegram You в настройках телефона (Приложения → Telegram You → Разрешения → Микрофон)';
+      if (ios) return 'Нет доступа к микрофону — разрешите микрофон в настройках Safari или в Настройках → Telegram You → Микрофон';
+      return 'Нет доступа к микрофону — разрешите микрофон для Telegram You в параметрах браузера и Windows (Конфиденциальность → Микрофон)';
+    }
     if (n === 'NotFoundError' || n === 'DevicesNotFoundError') return 'Микрофон не найден — подключите микрофон и повторите';
-    if (n === 'NotReadableError' || n === 'TrackStartError') return 'Не удалось запустить микрофон: доступ к микрофону запрещён в настройках Windows (Параметры → Конфиденциальность → Микрофон → разрешить классическим приложениям) или его использует другая программа';
+    if (n === 'NotReadableError' || n === 'TrackStartError') {
+      if (and) return 'Не удалось включить микрофон: проверьте, что у Telegram You есть разрешение «Микрофон» в настройках телефона, и закройте приложения, которые могут его занимать (камера, диктофон, другие звонки). Если не помогло — перезапустите Telegram You';
+      if (ios) return 'Не удалось включить микрофон — закройте приложения, которые могут его занимать (камера, диктофон, другие звонки), и повторите';
+      return 'Не удалось включить микрофон. Проверьте: Параметры → Конфиденциальность → Микрофон → включите «Доступ к микрофону» и «Разрешить классическим приложениям»; закройте программы, которые могут занимать микрофон (камера, диктофон, другие звонки), и повторите';
+    }
     if (n === 'NotSupportedError') return 'Микрофон недоступен в этом окружении';
     if (n === 'OverconstrainedError') return 'Микрофон не поддерживает нужные параметры';
     return 'Нет доступа к микрофону' + (n ? ' (' + n + ')' : '');
@@ -2634,6 +2644,16 @@
       });
     });
   }
+  /* Повтор захвата с небольшой паузой: после завершения звонка Android WebView и некоторые драйверы Windows
+     не сразу освобождают микрофон, поэтому первый запрос может упасть с NotReadableError. */
+  function requestMicStreamRetry(attempts) {
+    return requestMicStream().catch(function (err) {
+      var n = (err && err.name) || '';
+      var transient = n === 'NotReadableError' || n === 'TrackStartError' || n === 'AbortError';
+      if (!transient || attempts <= 0) throw err;
+      return new Promise(function (res) { setTimeout(res, 350); }).then(function () { return requestMicStreamRetry(attempts - 1); });
+    });
+  }
   function startVoiceRecording() {
     var chat = activeChat();
     if (!chat) return;
@@ -2642,7 +2662,7 @@
     recState.cancelled = false;
     setRecUi(true);
     var hint = $('#recHint'); if (hint) hint.textContent = 'Разрешите доступ к микрофону…';
-    requestMicStream().then(function (stream) {
+    requestMicStreamRetry(2).then(function (stream) {
       if (recState.cancelled || !$('#recBar') || $('#recBar').hidden) {
         try { stream.getTracks().forEach(function (tr) { tr.stop(); }); } catch (e) {}
         cleanupRec();
@@ -2710,7 +2730,7 @@
   }
 
   /* ---------- Звонки (онлайн, WebRTC-голос через MQTT-сигналинг) ---------- */
-  var callState = { active: false, dir: '', chatId: null, started: 0, timer: null, raf: null, ringTimer: null, ringCtx: null, ringGain: null, pc: null, local: null, remote: null, remoteStream: null, audio: null, peer: '', to: '', callId: '', pendingCandidates: [], mute: false, speaker: false, connected: false, ended: false, callEventId: '', ntObj: null, peerOffline: false, micError: '' };
+  var callState = { active: false, dir: '', chatId: null, started: 0, timer: null, raf: null, ringTimer: null, ringCtx: null, ringGain: null, pc: null, local: null, remote: null, remoteStream: null, audio: null, peer: '', to: '', callId: '', pendingCandidates: [], mute: false, speaker: false, connected: false, ended: false, callEventId: '', ntObj: null, peerOffline: false, micError: '', primePromise: null, micGen: 0 };
   var CALL_ICE = [
     { urls: 'stun:stun.l.google.com:19302' },
     { urls: 'stun:stun1.l.google.com:19302' },
@@ -2871,6 +2891,10 @@
     };
     return pc;
   }
+  function attachLocalTracksToPc() {
+    if (!callState.pc || !callState.local) return;
+    try { callState.local.getTracks().forEach(function (tr) { if (tr.readyState === 'live') callState.pc.addTrack(tr, callState.local); }); } catch (e) {}
+  }
   function attachLocalAudio() {
     if (!callState.pc) return Promise.resolve();
     if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
@@ -2881,39 +2905,56 @@
     }
     if (callState.local) {
       /* Микрофон уже захвачен (например, после повторного создания соединения) — переиспользуем дорожки. */
-      try { callState.local.getTracks().forEach(function (tr) { if (tr.readyState === 'live') callState.pc.addTrack(tr, callState.local); }); } catch (e) {}
+      attachLocalTracksToPc();
       return Promise.resolve();
     }
-    return requestMicStream().then(function (stream) {
-      callState.local = stream;
-      callState.micError = '';
-      stream.getTracks().forEach(function (tr) { callState.pc.addTrack(tr, stream); });
-      if (callState.connected) setCallNote('Голосовое соединение установлено');
-    }).catch(function (err) {
-      try { console.error('[mic] call getUserMedia failed:', err && err.name, err && err.message); } catch (e) {}
-      callState.micError = micErrorText(err);
-      toast(callState.micError + ' — звонок без звука');
-      setCallNote('Микрофон недоступен: ' + callState.micError + '. Собеседник вас не слышит.');
+    var gen = callState.micGen;
+    /* Если захват уже запущен в момент нажатия на кнопку звонка (primeCallMic), ждём его результат,
+       а не открываем микрофон вторым параллельным запросом: на Android WebView и части драйверов Windows
+       второй запрос к тому же микрофону падает с NotReadableError («микрофон занят»). */
+    var pre = callState.primePromise ? callState.primePromise.catch(function () {}) : Promise.resolve();
+    return pre.then(function () {
+      if (callState.micGen !== gen || !callState.active || !callState.pc) return;
+      if (callState.local) {
+        attachLocalTracksToPc();
+        if (callState.connected) setCallNote('Голосовое соединение установлено');
+        return;
+      }
+      return requestMicStreamRetry(2).then(function (stream) {
+        if (callState.micGen !== gen || !callState.active || !callState.pc) { try { stream.getTracks().forEach(function (t) { t.stop(); }); } catch (e) {} return; }
+        callState.local = stream;
+        callState.micError = '';
+        attachLocalTracksToPc();
+        if (callState.connected) setCallNote('Голосовое соединение установлено');
+      }).catch(function (err) {
+        try { console.error('[mic] call getUserMedia failed:', err && err.name, err && err.message); } catch (e) {}
+        callState.micError = micErrorText(err);
+        toast(callState.micError + ' — звонок без звука');
+        setCallNote('Микрофон недоступен: ' + callState.micError + '. Собеседник вас не слышит.');
+      });
     });
   }
   /* Захват микрофона сразу в момент нажатия «Позвонить»: на iOS Safari доступ к микрофону выдаётся только
      по жесту пользователя, а WebRTC стартует позже (когда собеседник принял вызов). */
   function primeCallMic() {
-    if (callState.local || callState.priming) return;
-    if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) return;
+    if (callState.local || callState.priming) return callState.primePromise || Promise.resolve();
+    if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) return Promise.resolve();
     callState.priming = true;
-    requestMicStream().then(function (stream) {
+    var gen = callState.micGen;
+    var p = requestMicStream().then(function (stream) {
+      if (callState.primePromise !== p || callState.micGen !== gen) { try { stream.getTracks().forEach(function (t) { t.stop(); }); } catch (e) {} return; }
       callState.priming = false;
       if (!callState.active || callState.local) { try { stream.getTracks().forEach(function (t) { t.stop(); }); } catch (e) {} return; }
       callState.local = stream;
       callState.micError = '';
-      if (callState.pc) { stream.getTracks().forEach(function (tr) { try { callState.pc.addTrack(tr, stream); } catch (e) {} }); }
+      attachLocalTracksToPc();
     }).catch(function (err) {
-      callState.priming = false;
+      if (callState.primePromise === p) { callState.priming = false; callState.primePromise = null; }
       try { console.error('[mic] prime failed:', err && err.name, err && err.message); } catch (e) {}
-      callState.micError = micErrorText(err);
-      if (callState.active) { toast(callState.micError + ' — звонок без звука'); setCallNote('Микрофон недоступен: ' + callState.micError + '. Собеседник вас не слышит.'); }
+      /* Ошибку покажет attachLocalAudio при ответе собеседника — там же будет повторная попытка захвата. */
     });
+    callState.primePromise = p;
+    return p;
   }
     function callSignal(action, extra, retain) {
     if (!NET.connected || !NET.client || !callState.to || !callState.callId) return '';
@@ -2949,7 +2990,7 @@
     if (!NET.connected || !NET.client) { toast('Нужен интернет, чтобы позвонить'); return; }
     if (isBlocked(peerDigits)) { toast('Пользователь заблокирован — звонок невозможен'); return; }
     var peerOffline = !isPresOnline(peerDigits);
-    callState = Object.assign({}, callState, { active: true, dir: 'out', chatId: chatId, started: 0, connected: false, peer: peerDigits, to: peerDigits, callId: 'call_' + Date.now().toString(36) + Math.random().toString(36).slice(2, 6), pendingCandidates: [], mute: false, speaker: false, local: null, priming: false, micError: '', audio: null, callEventId: '', peerOffline: peerOffline });
+    callState = Object.assign({}, callState, { active: true, dir: 'out', chatId: chatId, started: 0, connected: false, peer: peerDigits, to: peerDigits, callId: 'call_' + Date.now().toString(36) + Math.random().toString(36).slice(2, 6), pendingCandidates: [], mute: false, speaker: false, local: null, priming: false, primePromise: null, micGen: (callState.micGen || 0) + 1, micError: '', audio: null, callEventId: '', peerOffline: peerOffline });
     if (callState.pc) { try { callState.pc.close(); } catch (e) {} callState.pc = null; }
     callUi(chat, chat.name, 'Вызов…', false, true);
     var cnote = $('#callNote');
@@ -3017,7 +3058,7 @@
     var chat = ensureOnlineChat({ digits: fromD, phone: '+' + fromD, name: p.fromName, username: p.fromUsername || '', verified: !!p.fromVerified, dev: !!p.fromDev, hideUsername: !!p.fromHideUsername, hideAvatar: !!p.fromHideAvatar });
     if (!chat) return;
     if (callState.active) { if (callState.dir === 'in' && callState.peer === fromD && callState.callId === p.callId) { callRingAgain(); } return; }
-    callState = Object.assign({}, callState, { active: true, dir: 'in', chatId: chat.id, started: 0, connected: false, peer: fromD, to: fromD, callId: p.callId || ('call_' + Date.now().toString(36)), pendingCandidates: [], mute: false, speaker: false, local: null, priming: false, micError: '', audio: null });
+    callState = Object.assign({}, callState, { active: true, dir: 'in', chatId: chat.id, started: 0, connected: false, peer: fromD, to: fromD, callId: p.callId || ('call_' + Date.now().toString(36)), pendingCandidates: [], mute: false, speaker: false, local: null, priming: false, primePromise: null, micGen: (callState.micGen || 0) + 1, micError: '', audio: null });
     if (callState.pc) { try { callState.pc.close(); } catch (e) {} callState.pc = null; }
     callUi(chat, chat.name, 'Входящий звонок…', true, false);
     startRingTone();
@@ -3095,6 +3136,8 @@
     callState.remoteStream = null;
     callState.micError = '';
     callState.priming = false;
+    callState.primePromise = null;
+    callState.micGen = (callState.micGen || 0) + 1;
     setIOSAudioSession('auto');
     var chat = getChat(callState.chatId);
     callState.callEventId = ''; callState.peerOffline = false;

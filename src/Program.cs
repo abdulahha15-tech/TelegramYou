@@ -34,6 +34,8 @@ namespace TelegramYouLauncher
         [DllImport("user32.dll")]
         private static extern bool IsIconic(IntPtr hWnd);
         [DllImport("user32.dll")]
+        private static extern bool PostMessage(IntPtr hWnd, uint msg, IntPtr wParam, IntPtr lParam);
+        [DllImport("user32.dll")]
         private static extern uint GetWindowThreadProcessId(IntPtr hWnd, out uint pid);
 
         private static Process FindAppBrowserProcess()
@@ -252,10 +254,104 @@ namespace TelegramYouLauncher
             catch { return false; }
         }
 
-        // В фоне проверяем свежий релиз на GitHub и автоматически скачиваем новую версию.
+        /* ---------- Автообновление ----------
+           Лаунчер (в т.ч. когда окно закрыто и он сидит в трее) периодически проверяет новые релизы,
+           сам скачивает новую версию и автоматически перезапускает приложение на ней.
+           Помощник: обновлённый exe запускается с "--apply-update <pid> <путь>" — ждёт выхода старого
+           лаунчера, заменяет установленный exe и запускает его с флагом "--after-update"
+           (новый лаунчер закрывает старое окно со старым интерфейсом и открывает свежее). */
+        private static int _autoApplyBusy = 0;
+
+        private static bool ApplyUpdateFromHelper(string pidStr, string targetPath)
+        {
+            try
+            {
+                int pid;
+                if (int.TryParse(pidStr, out pid))
+                {
+                    try { var p = Process.GetProcessById(pid); p.WaitForExit(20000); } catch { }
+                }
+                string self = Assembly.GetExecutingAssembly().Location;
+                if (string.IsNullOrEmpty(targetPath)) targetPath = Path.Combine(LocalAppData, "TelegramYou", "TelegramYou.exe");
+                bool ok = false;
+                for (int i = 0; i < 40 && !ok; i++)
+                {
+                    try
+                    {
+                        if (!string.Equals(Path.GetFullPath(self), Path.GetFullPath(targetPath), StringComparison.OrdinalIgnoreCase))
+                            File.Copy(self, targetPath, true);
+                        ok = true;
+                    }
+                    catch { Thread.Sleep(500); }
+                }
+                if (!ok) return false;
+                try { File.Delete(Path.Combine(UpdateDir, "version.txt")); } catch { }
+                var psi = new ProcessStartInfo(targetPath, "--after-update")
+                {
+                    UseShellExecute = false,
+                    WorkingDirectory = Path.GetDirectoryName(targetPath)
+                };
+                Process.Start(psi);
+                return true;
+            }
+            catch { return false; }
+        }
+
+        private static void CloseAppWindowForUpdate()
+        {
+            try
+            {
+                IntPtr h = FindAppWindow();
+                if (h == IntPtr.Zero) return;
+                PostMessage(h, 0x0010, IntPtr.Zero, IntPtr.Zero); // WM_CLOSE старому окну
+                for (int i = 0; i < 30 && FindAppWindow() != IntPtr.Zero; i++) Thread.Sleep(200);
+                if (FindAppWindow() != IntPtr.Zero)
+                {
+                    Process p = FindAppBrowserProcess();
+                    if (p != null) { try { p.Kill(); } catch { } }
+                    for (int i = 0; i < 25 && FindAppWindow() != IntPtr.Zero; i++) Thread.Sleep(200);
+                }
+                Thread.Sleep(500);
+            }
+            catch { }
+        }
+
+        private static void AutoApplyUpdate(string latest)
+        {
+            if (Interlocked.Exchange(ref _autoApplyBusy, 1) != 0) return;
+            try
+            {
+                string updExe = Path.Combine(UpdateDir, "TelegramYou.exe");
+                string verFile = Path.Combine(UpdateDir, "version.txt");
+                if (!File.Exists(updExe) || !File.Exists(verFile)) { Interlocked.Exchange(ref _autoApplyBusy, 0); return; }
+                string exePath = Assembly.GetExecutingAssembly().Location;
+                string target = exePath;
+                if (exePath.IndexOf(Path.Combine("TelegramYou", "update"), StringComparison.OrdinalIgnoreCase) >= 0)
+                    target = Path.Combine(LocalAppData, "TelegramYou", "TelegramYou.exe");
+                UpdLog("auto-apply " + latest + " -> " + target);
+                var psi = new ProcessStartInfo(updExe, "--apply-update " + Process.GetCurrentProcess().Id + " \"" + target + "\"")
+                {
+                    UseShellExecute = false,
+                    WorkingDirectory = UpdateDir
+                };
+                Process.Start(psi);
+                Thread.Sleep(300);
+                Environment.Exit(0);
+            }
+            catch (Exception ex) { UpdLog("auto-apply ERR " + ex.Message); Interlocked.Exchange(ref _autoApplyBusy, 0); }
+        }
+
+        // В фоне проверяем свежий релиз на GitHub, автоматически скачиваем и ставим новую версию.
         private static void StartUpdateCheck()
         {
-            var t = new Thread(UpdateCheckWorker);
+            var t = new Thread(delegate()
+            {
+                while (true)
+                {
+                    try { UpdateCheckWorker(); } catch { }
+                    Thread.Sleep(30 * 60 * 1000); // повторная проверка каждые 30 минут (в т.ч. когда окно закрыто и лаунчер в трее)
+                }
+            });
             t.IsBackground = true;
             t.Start();
         }
@@ -306,6 +402,8 @@ namespace TelegramYouLauncher
                 File.Move(tmp, dst);
                 File.WriteAllText(Path.Combine(UpdateDir, "version.txt"), latest, Encoding.UTF8);
                 UpdLog("downloaded " + latest + " (" + fi.Length + " bytes)");
+                // Сразу ставим скачанное обновление без ручных действий пользователя.
+                AutoApplyUpdate(latest);
             }
             catch (Exception ex) { UpdLog("ERR " + ex.GetType().Name + ": " + ex.Message); }
         }
@@ -863,6 +961,8 @@ namespace TelegramYouLauncher
         {
             try
             {
+                // Помощник автообновления: заменить установленный exe и перезапустить приложение.
+                if (args.Length >= 3 && args[0] == "--apply-update") return ApplyUpdateFromHelper(args[1], args[2]) ? 0 : 1;
                 string exePath = Assembly.GetExecutingAssembly().Location;
                 // Если прошлый запуск уже скачал новую версию — запускаем её.
                 if (TryApplyUpdate(exePath, args)) return 0;
@@ -944,10 +1044,12 @@ namespace TelegramYouLauncher
                     // либо файл %LOCALAPPDATA%\TelegramYou\browser.txt, иначе — первый найденный.
                     string pref = null;
                     bool debug = false;
+                    bool afterUpdate = false;
                     for (int i = 0; i < args.Length; i++)
                     {
                         string a = args[i];
                         if (a == "--debug") debug = true;
+                        else if (a == "--after-update") afterUpdate = true;
                         else if (a.StartsWith("--browser=")) pref = a.Substring("--browser=".Length);
                         else if (a.StartsWith("--")) pref = a.Substring(2);
                     }
@@ -971,7 +1073,8 @@ namespace TelegramYouLauncher
                     StartNotifyServer(exePath);
                     // Если окно приложения уже открыто (например, прошлый лаунчер был закрыт, а окно осталось) —
                     // просто поднимаем его и обслуживаем уведомления, не плодя второе окно без моста.
-                    if (FocusAppWindow()) { WaitForProcessOrWindow(FindAppBrowserProcess()); WaitResident(); return 0; }
+                    if (afterUpdate) CloseAppWindowForUpdate(); // закрываем старое окно со старым интерфейсом — откроем свежее
+                    else if (FocusAppWindow()) { StartUpdateCheck(); WaitForProcessOrWindow(FindAppBrowserProcess()); WaitResident(); return 0; }
                     string exeArgs;
                     if (engine.IsFirefox)
                     {

@@ -26,6 +26,7 @@
 
 ### What's new in 2.10
 
+- **Updates install themselves.** The launcher (even in the tray with the window closed) periodically checks for new versions, downloads them and automatically restarts the app on the new version — no manual downloading needed.
 - **Honest presence.** "Online" only while the Telegram You window is open (not minimized). The launcher publishes presence, so it no longer sticks at "last seen recently" when the window is open, and does not show "online" when minimized or closed.
 - **Read ticks.** One tick means sent; two ticks mean the recipient actually opened the chat and a read receipt arrived. Local chats show no ticks.
 - **Calls.** An incoming call is shown in Telegram You, and a standard Windows notification arrives when the window is closed (custom popup cards removed). Declined, ended and missed calls are shown as translucent text without a message bubble. Stale calls no longer ring — they are logged as missed.

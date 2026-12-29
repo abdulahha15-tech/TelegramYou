@@ -4,7 +4,7 @@
 
   var $ = function (sel, root) { return (root || document).querySelector(sel); };
   var STORAGE_KEY = 'telegramyou.state.v1';
-  var APP_VERSION = '2.14';
+  var APP_VERSION = '2.15';
   var APP_UPDATE_URL = 'https://abdulahha15-tech.github.io/TelegramYou/version.json';
   /* Галочка и знак разработчика — только у @bluedibless. */
   var OWNER_USERNAMES = ['bluedibless'];
@@ -673,7 +673,7 @@
   var NET_BROKERS = ['wss://broker.hivemq.com:8884/mqtt', 'wss://broker.emqx.io:8084/mqtt'];
   var NET_NS = 'tyou/2/';
   var PRES_TTL = 65000; // присутствие считается живым, пока приходят heartbeat-ы
-  var NET = { client: null, connected: false, connecting: false, idx: 0, fails: 0, retryTimer: null, dirQuery: '', dirSub: null, dir: {}, usersSub: false, users: {}, ownUser: '', seen: {}, ownDigits: '', pres: {}, presSub: false, typSent: 0, typTimers: {}, ch: {}, ownChans: {} };
+  var NET = { client: null, connected: false, connecting: false, idx: 0, fails: 0, retryTimer: null, dirQuery: '', dirSub: null, dir: {}, usersSub: false, users: {}, ownUser: '', seen: {}, ownDigits: '', pres: {}, presSub: false, typSent: 0, typTimers: {}, ch: {}, ownChans: {}, lastRx: 0, hiddenAt: 0, outbox: [] };
   var dirPubTimer = null;
   function myDigits() { return normalizePhone(state.profile.phone); }
   function onlineModeLabel() { return NET.connected ? 'онлайн' : (navigator.onLine === false ? 'ожидание сети' : 'подключение…'); }
@@ -727,6 +727,7 @@
       if (settled) return; settled = true; clearTimeout(guard);
       NET.connecting = false; NET.connected = true;
       NET.fails = 0;
+      NET.lastRx = Date.now();
       renderNetUi();
       onNetConnected();
     });
@@ -742,6 +743,34 @@
       }
     });
     client.on('message', onNetMessage);
+    /* Любой входящий пакет (сообщение, ответ на ping и т.п.) — признак живого соединения. */
+    client.on('packetreceive', function () { NET.lastRx = Date.now(); });
+  }
+  function netSocketAlive() {
+    if (!NET.connected || !NET.client) return false;
+    try { if (NET.client.connected === false) return false; } catch (e) {}
+    try { var st = NET.client.stream && NET.client.stream.readyState; if (typeof st === 'number' && st !== 1) return false; } catch (e) {}
+    return true;
+  }
+  /* Соединение считается живым, если сокет открыт и пакеты приходили недавно (keepalive 30 с → ping/pong не реже ~30 с). */
+  function netHealthy() {
+    if (!netSocketAlive()) return false;
+    if (NET.lastRx && (Date.now() - NET.lastRx) > 75000) return false;
+    return true;
+  }
+  function netReconnectNow() {
+    try { if (NET.retryTimer) { clearTimeout(NET.retryTimer); NET.retryTimer = null; } } catch (e) {}
+    netDisconnect();
+    netConnect();
+  }
+  /* Возврат на экран (iOS сворачивает PWA и обрывает WebSocket): проверяем живость соединения,
+     при необходимости переподключаемся (тогда же приходят пропущенные retained-сообщения). */
+  function netResumeCheck(force) {
+    if (typeof document !== 'undefined' && document.hidden) return;
+    if (typeof navigator !== 'undefined' && navigator.onLine === false) { renderNetUi(); return; }
+    if (NET.connecting) return;
+    if (force || !netHealthy()) { netReconnectNow(); return; }
+    if (state.profile.loggedIn) publishPresence(true);
   }
   function netRetry() {
     if (NET.retryTimer) clearTimeout(NET.retryTimer);
@@ -845,6 +874,7 @@
     if (state.profile.loggedIn) { publishDir(); ensureNotifyPermission(); bgReportState(); }
     if (NET.dirQuery) subscribeDir(NET.dirQuery);
     ensureUsersSub();
+    flushNetOutbox();
   }
   function unpublishDir() {
     var d = NET.ownDigits || '';
@@ -1360,9 +1390,29 @@
     });
     if (changed) { save(); if (act) renderMessages(); }
   }
+  /* Надёжная отправка онлайн-событий: если соединение умерло (iOS свернул PWA и оборвал WebSocket),
+     сообщение не теряется — оно встаёт в очередь и уходит сразу после переподключения. */
+  function netSendJob(job) {
+    if (!netHealthy()) {
+      if (!job.queued) { job.queued = true; if (!NET.outbox) NET.outbox = []; NET.outbox.push(job); }
+      if (!NET.connecting) netReconnectNow();
+      return;
+    }
+    job.queued = false;
+    try {
+      NET.client.publish(NET_NS + job.topic, job.json, { retain: true, qos: 0 }, function (err) {
+        if (err) { if (job.onFail) job.onFail(err); }
+        else if (job.onOk) job.onOk();
+      });
+    } catch (e) { if (job.onFail) job.onFail(e); }
+  }
+  function flushNetOutbox() {
+    if (!NET.outbox || !NET.outbox.length) return;
+    var jobs = NET.outbox.splice(0, NET.outbox.length);
+    for (var i = 0; i < jobs.length; i++) { jobs[i].queued = false; netSendJob(jobs[i]); }
+  }
   function sendOnlineMessage(chat, m) {
     if (!chat || chat.type !== 'user' || !chat.phone || !m) return;
-    if (!NET.connected || !NET.client) { m.failed = true; return; }
     var to = normalizePhone(chat.phone);
     if (!to) return;
     if (isBlocked(to)) { m.failed = true; toast('Пользователь заблокирован — сообщение не отправлено'); return; }
@@ -1375,20 +1425,21 @@
     else if (m.type === 'file') { payload.file = m.file || ''; payload.size = m.size || 0; payload.caption = m.caption || ''; }
     else if (m.type === 'voice') { payload.file = m.file || ''; payload.dur = m.dur || 0; payload.size = m.size || 0; }
     var msgJson = JSON.stringify(payload);
-    try {
-      NET.client.publish(NET_NS + 'in/' + to + '/' + netId, msgJson, { retain: true, qos: 0 }, function (err) {
-        if (err) {
-          m.failed = true;
-          try { console.error('[msg] publish failed:', err && err.message, 'size=' + msgJson.length); } catch (e) {}
-          toast('Сообщение не отправилось' + (m.type === 'photo' ? ' — фото слишком большое для сети' : '') + ' — проверьте интернет');
-          try { renderList(); if (isActive(chat.id)) renderMessages(); } catch (e) {}
-        }
-      });
-    } catch (e) { m.failed = true; }
+    netSendJob({
+      topic: 'in/' + to + '/' + netId,
+      json: msgJson,
+      onOk: function () { if (m.failed) { m.failed = false; try { renderList(); if (isActive(chat.id)) renderMessages(); } catch (e) {} } },
+      onFail: function (err) {
+        m.failed = true;
+        try { console.error('[msg] publish failed:', err && err.message, 'size=' + msgJson.length); } catch (e) {}
+        toast('Сообщение не отправилось' + (m.type === 'photo' ? ' — фото слишком большое для сети' : '') + ' — проверьте интернет');
+        try { renderList(); if (isActive(chat.id)) renderMessages(); } catch (e) {}
+      }
+    });
   }
   /* «Избранное» синхронизируется между устройствами одного аккаунта: заметка уходит в собственный inbox и приходит на другие устройства. */
   function sendSelfNote(m) {
-    if (!m || !NET.connected || !NET.client) return;
+    if (!m) return;
     var my = myDigits();
     if (!my) return;
     var netId = m.netId || ('n' + Date.now().toString(36) + Math.random().toString(36).slice(2, 8));
@@ -1398,14 +1449,14 @@
     else if (m.type === 'file') { payload.file = m.file || ''; payload.size = m.size || 0; payload.caption = m.caption || ''; }
     else if (m.type === 'voice') { payload.file = m.file || ''; payload.dur = m.dur || 0; payload.size = m.size || 0; }
     var noteJson = JSON.stringify(payload);
-    try {
-      NET.client.publish(NET_NS + 'in/' + my + '/' + netId, noteJson, { retain: true, qos: 0 }, function (err) {
-        if (err) {
-          try { console.error('[note] publish failed:', err && err.message, 'size=' + noteJson.length); } catch (e) {}
-          toast('Заметка не отправилась на другие устройства' + (m.type === 'photo' ? ' — фото слишком большое для сети' : ''));
-        }
-      });
-    } catch (e) {}
+    netSendJob({
+      topic: 'in/' + my + '/' + netId,
+      json: noteJson,
+      onFail: function (err) {
+        try { console.error('[note] publish failed:', err && err.message, 'size=' + noteJson.length); } catch (e) {}
+        toast('Заметка не отправилась на другие устройства' + (m.type === 'photo' ? ' — фото слишком большое для сети' : ''));
+      }
+    });
   }
   function receiveSelfNote(p) {
     var saved = getChat('saved');
@@ -5885,17 +5936,34 @@
   }, 15000);
   if (state.profile.loggedIn && passcodeOn()) showLock();
   window.addEventListener('pagehide', function () { if (NET.connected && state.profile.loggedIn) publishPresence(false); });
-  window.addEventListener('focus', function () { refreshWinState(); ackActiveChatIfFocused(); });
+  window.addEventListener('pageshow', function (e) { if (e && e.persisted) netResumeCheck(true); });
+  window.addEventListener('focus', function () { refreshWinState(); ackActiveChatIfFocused(); netResumeCheck(false); });
   window.addEventListener('blur', function () { setTimeout(refreshWinState, 300); });
-  document.addEventListener('visibilitychange', function () { refreshWinState(); if (!document.hidden) ackActiveChatIfFocused(); });
-  window.addEventListener('online', function () { renderNetUi(); if (!NET.connected) { netDisconnect(); netConnect(); } });
+  document.addEventListener('visibilitychange', function () {
+    refreshWinState();
+    if (document.hidden) { NET.hiddenAt = Date.now(); return; }
+    ackActiveChatIfFocused();
+    var away = NET.hiddenAt ? (Date.now() - NET.hiddenAt) : 0;
+    NET.hiddenAt = 0;
+    /* iOS замораживает PWA и обрывает WebSocket, не всегда присылая 'close'. После возврата на экран
+       принудительно переподключаемся (если приложение было скрыто дольше 5 секунд) — тогда же приходят
+       пропущенные retained-сообщения и снова работает отправка. */
+    netResumeCheck(away > 5000);
+  });
+  window.addEventListener('online', function () { renderNetUi(); if (!NET.connecting && !netHealthy()) netReconnectNow(); });
   window.addEventListener('offline', function () { netDisconnect(); renderNetUi(); });
   renderNetUi();
   netConnect();
   setInterval(function () { publishDir(); refreshWinState(); if (NET.connected && state.profile.loggedIn) publishPresence(true); }, 10000);
   setInterval(function () { if (NET.connected && state.profile.loggedIn) publishPresence(true); }, 5000);
   setInterval(refreshWinState, 4000);
-  setInterval(function () { if (!NET.connected && !NET.connecting && navigator.onLine !== false) netConnect(); }, 5000);
+  setInterval(function () {
+    if (typeof document !== 'undefined' && document.hidden) return;
+    if (navigator.onLine === false) return;
+    if (!NET.connected && !NET.connecting) { netConnect(); return; }
+    if (NET.connected && !netHealthy()) { netReconnectNow(); return; }
+    flushNetOutbox();
+  }, 5000);
   setInterval(refreshPresenceUi, 10000);
 
   setInterval(function () { if (!$('#cityView').hidden) refreshBusTimes(); }, 30000);

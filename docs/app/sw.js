@@ -1,5 +1,5 @@
 /* Telegram You — service worker для PWA (iOS/Android/браузер): кэширует оболочку приложения. */
-var CACHE = 'tyou-2.14';
+var CACHE = 'tyou-2.15';
 var SHELL = [
   './',
   './index.html',
@@ -36,20 +36,23 @@ self.addEventListener('activate', function (e) {
     return Promise.all(keys.map(function (k) { if (k !== CACHE) return caches.delete(k); }));
   }).then(function () { return self.clients.claim(); }));
 });
+/* Сначала сеть (свежий app.js/index.html), при отсутствии сети — кэш. Так iOS-PWA получает
+   обновления при каждом открытии без ручного обновления сайта. */
 self.addEventListener('fetch', function (e) {
   var req = e.request;
   if (req.method !== 'GET') return;
   var url;
   try { url = new URL(req.url); } catch (err) { return; }
   if (url.origin !== self.location.origin) return;
-  e.respondWith(caches.match(req, { ignoreSearch: true }).then(function (hit) {
-    if (hit) return hit;
-    return fetch(req).then(function (res) {
-      if (res && res.ok && res.type === 'basic') {
-        var copy = res.clone();
-        caches.open(CACHE).then(function (c) { c.put(req, copy); }).catch(function () {});
-      }
-      return res;
-    }).catch(function () { return caches.match('./index.html'); });
+  e.respondWith(fetch(req).then(function (res) {
+    if (res && res.ok && res.type === 'basic') {
+      var copy = res.clone();
+      caches.open(CACHE).then(function (c) { c.put(req, copy); }).catch(function () {});
+    }
+    return res;
+  }).catch(function () {
+    return caches.match(req, { ignoreSearch: true }).then(function (hit) {
+      return hit || caches.match('./index.html');
+    });
   }));
 });

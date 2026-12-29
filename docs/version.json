@@ -1,7 +1,7 @@
 {
-  "version": "2.14",
-  "apk": "https://github.com/abdulahha15-tech/TelegramYou/releases/download/v2.14/TelegramYou-android.apk",
+  "version": "2.15",
+  "apk": "https://github.com/abdulahha15-tech/TelegramYou/releases/download/v2.15/TelegramYou-android.apk",
   "page": "https://github.com/abdulahha15-tech/TelegramYou/releases/latest",
   "ios": "https://abdulahha15-tech.github.io/TelegramYou/app/",
-  "notes": "Микрофон в звонке на Android без двойного захвата и с повтором, разрешение на уведомления на Android 13+, понятные ошибки микрофона для Windows/Android/iPhone."
+  "notes": "iOS: автопереподключение после сворачивания и сторож соединения, очередь исходящих сообщений, service worker network-first — сообщения приходят без обновления страницы."
 }

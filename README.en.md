@@ -24,6 +24,13 @@
 - **Settings**: themes (dark, light, Ocean, Sunset), accent colours, notifications, privacy, security, data.
 - **Saved messages** — personal notes.
 
+### What's new in 2.15
+
+- **Messages on iPhone without reloading the page.** iOS suspends the PWA and silently drops the WebSocket: when you return to the app it checks connection health and reconnects (forced reconnect if the app was hidden for more than 5 seconds), and a watchdog reconnects after 75 seconds without any packets. Missed messages arrive immediately — no refresh needed.
+- **Outgoing messages are never lost.** If the connection is down at the moment of sending (for instance right after unlocking the iPhone), the message is queued and sent automatically once the connection is back — including Saved Messages notes.
+- **Updates on iPhone without manually refreshing the site.** The service worker now uses a network-first strategy: fresh files are loaded on every open and the cache is used offline.
+- **Android:** updates are installed from the in-app banner or the new APK `TelegramYou-android.apk` (Android does not update apps automatically).
+
 ### What's new in 2.14
 
 - **Call microphone on Android.** Pressing Call no longer opens the microphone twice at the same time (the second parallel request made Android WebView fail with "microphone busy"). If the microphone has not been released after the previous call yet, capture retries automatically after a short pause — in calls and voice messages alike.
